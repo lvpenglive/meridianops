@@ -15,12 +15,73 @@
 - 🧠 **智能分析**：根因分析、故障诊断、MTTR/可用率报告、异常趋势检测
 - 📚 **知识档案**：故障处理过程沉淀、知识条目管理、相似告警智能推荐
 
+完整图文说明见 [docs/系统介绍-更新.docx](./docs/系统介绍-更新.docx)（2026-09-23 本机 1920×1080 实拍，含 CI 模型与关系类型）。态势中心为演示看板；容器 / DB / 配置中心 / 费用中心为空壳，已标「规划中」。
+
+## 界面预览
+
+### 登录
+
+![登录](docs/screenshots/01-login.png)
+
+### 个人工作台
+
+![个人工作台](docs/screenshots/02-dashboard.png)
+
+### 态势中心
+
+![态势中心](docs/screenshots/03-overview.png)
+
+### 资产清单
+
+![资产清单](docs/screenshots/04-assets.png)
+
+### CI 模型
+
+![CI 模型](docs/screenshots/13-cmdb-models.png)
+
+### 关系类型
+
+![关系类型](docs/screenshots/14-relation-types.png)
+
+### 数据源同步
+
+![数据源同步](docs/screenshots/05-sync-sources.png)
+
+### 告警中心
+
+![告警中心](docs/screenshots/06-alerts.png)
+
+### 通知通道
+
+![通知通道](docs/screenshots/12-notification-channels.png)
+
+### 通知策略
+
+![通知策略](docs/screenshots/07-notification-strategies.png)
+
+### 工单系统
+
+![工单系统](docs/screenshots/08-tickets.png)
+
+### 作业中心
+
+![作业中心](docs/screenshots/09-jobs.png)
+
+### 用户管理
+
+![用户管理](docs/screenshots/10-users.png)
+
+### 组件状态
+
+![组件状态](docs/screenshots/11-components.png)
+
 ## 项目结构
 
 ```
 meridianops/
 ├── portal/          # 统一门户（Vue 3 SPA）
 ├── gateway/         # API 聚合网关（Rust + Axum）
+├── docs/            # 系统介绍 Word / Markdown 与界面截图
 └── README.md        # 本文档（全面计划表）
 ```
 
@@ -194,7 +255,6 @@ cd gateway && cargo run
 | 🛡️ **合规** | 审批中心 | `/approvals` | ⏳ 待开发（**Phase 4**） | Phase 4 | 高危操作双人审批流 |
 | 🛡️ **合规** | TOTP 双因子登录 | — | ⏳ 待开发（**Phase 4**） | Phase 4 | Google Authenticator 绑定/验证 |
 | 💼 **运营** | 配置中心 | `/config` | ✅ 已实现（框架齐，**Phase 4** 接 CRUD） | Phase 4 | Agent 配置 + 版本历史 + 热更 |
-| 💼 **运营** | 费用中心 | `/cost` | ✅ 已实现（框架齐，**Phase 5** 完善） | Phase 5 | 成本统计图表 |
 | 💼 **运营** | Webhook 配置 | `/webhooks` | ⏳ 待开发（**Phase 5**） | Phase 5 | 飞书/钉钉/邮件通知通道 |
 
 ## 与主流一体化运维平台功能对比矩阵
@@ -267,7 +327,7 @@ cd gateway && cargo run
 | 相似告警推荐知识 | ❌ 需购买 AI 套件 | ⚠️ | ❌ | ✅ AI Search | ⏳ Phase 7 |
 | 异常趋势检测 / 预测 | ⚠️ 需 AIOps 套件 | ✅ | ❌ | ✅ Predictive AIOps | ⏳ Phase 7 |
 | 知识库（版本 + 检索） | ✅ bk-wiki | ✅ | ✅ | ✅ Knowledge | ⏳ Phase 4 |
-| 成本分析 / FinOps | ⚠️ | ✅ 成本中心 | ⚠️ | ✅ | ⏳ Phase 5 费用中心 |
+| 成本分析 / FinOps | ⚠️ | ✅ 成本中心 | ⚠️ | ✅ | ❌ 不在本期范围 |
 
 ---
 
@@ -587,8 +647,6 @@ cd gateway && cargo run
 - [x] 日志中心 LogsPage：日志查询 UI（ClickHouse L1/L2/L3 + Grafana 跳转）
 - [ ] 容器管理 ContainersPage：完善 mock 数据 + K8s 资源视图
 - [ ] DB 数据库 DatabasePage：数据库实例管理 + 连接测试
-- [ ] 费用中心 CostPage：成本统计数据模型 + 图表展示
-
 #### 📨 通知中心升级
 - [ ] 后端：Webhook 配置 API（`GET/POST /api/webhooks`）+ 站内信 + 邮件通知通道
 - [ ] 前端：Webhook 配置页（飞书/钉钉/邮件）
@@ -646,7 +704,7 @@ cd gateway && cargo run
 
 #### AI + 成本优化
 - [ ] AI 大模型运维助手：聊天式问"这个告警怎么办""昨天 5xx 原因"
-- [ ] 成本优化分析：费用中心 + 资源利用率，推荐缩容方案
+- [ ] 成本优化分析：资源利用率 + 推荐缩容方案
 - [ ] 多数据中心统一视图
 - [ ] 移动门户 / 小程序
 
