@@ -15,7 +15,9 @@
         </el-button>
         <el-button v-permission="'monitor:operate'" type="success" @click="openCreateHost">添加主机</el-button>
         <el-button :loading="govLoading" @click="loadGovernance">健康检查</el-button>
-        <el-button :loading="syncing" @click="doSync">关联资源</el-button>
+        <el-button :loading="syncing" @click="doSync">
+          {{ selectedIds.length ? `关联资源（${selectedIds.length}）` : '关联资源' }}
+        </el-button>
         <el-button :icon="Refresh" @click="loadHosts">刷新名册</el-button>
       </div>
     </div>
@@ -223,7 +225,12 @@
         <el-table-column type="selection" width="48" />
         <el-table-column prop="displayName" label="名称" min-width="160" />
         <el-table-column prop="hostname" label="主机名" min-width="140" />
-        <el-table-column prop="ip" label="IP" width="140" />
+        <el-table-column label="IP" min-width="160">
+          <template #default="{ row }">
+            <span v-if="(row.ips || []).length > 1">{{ row.ips.join(' / ') }}</span>
+            <span v-else>{{ row.ip || '—' }}</span>
+          </template>
+        </el-table-column>
         <el-table-column label="端口" width="90">
           <template #default="{ row }">{{ row.port || '-' }}</template>
         </el-table-column>
@@ -265,6 +272,11 @@
             <el-tag v-else type="info" size="small">未关联</el-tag>
           </template>
         </el-table-column>
+        <el-table-column label="操作" width="120" fixed="right">
+          <template #default="{ row }">
+            <el-button link type="primary" @click.stop="openHostInZabbix(row)">在 Zabbix 打开</el-button>
+          </template>
+        </el-table-column>
       </el-table>
       <div v-if="instanceCode" class="pager">
         <el-pagination
@@ -286,8 +298,28 @@
           <div>
             <div class="detail-title">{{ selected.displayName || selected.hostname }}</div>
             <div class="detail-sub">
-              {{ selected.hostname }} · {{ selected.ip || '无 IP' }}{{ selected.port ? `:${selected.port}` : '' }}
+              {{ selected.hostname }} · {{ (selected.ips && selected.ips.length) ? selected.ips.join(' / ') : (selected.ip || '无 IP') }}{{ selected.port ? `:${selected.port}` : '' }}
             </div>
+          </div>
+          <div class="detail-actions">
+            <el-dropdown
+              v-if="currentFrontendUrl"
+              trigger="click"
+              @command="(k: string) => openHostInZabbix(selected!, k as 'dashboard' | 'problems' | 'edit')"
+            >
+              <el-button type="primary" plain>
+                在 Zabbix 打开
+                <el-icon class="el-icon--right"><ArrowDown /></el-icon>
+              </el-button>
+              <template #dropdown>
+                <el-dropdown-menu>
+                  <el-dropdown-item command="dashboard">主机仪表盘</el-dropdown-item>
+                  <el-dropdown-item command="problems">当前问题</el-dropdown-item>
+                  <el-dropdown-item command="edit">主机配置</el-dropdown-item>
+                </el-dropdown-menu>
+              </template>
+            </el-dropdown>
+            <el-button v-else type="primary" plain @click="openHostInZabbix(selected!)">在 Zabbix 打开</el-button>
           </div>
         </div>
       </template>
@@ -321,6 +353,24 @@
           >已关联</el-tag>
           <el-tag v-else-if="selected.cmdbLinked" type="success" size="small">已关联</el-tag>
           <el-tag v-else type="info" size="small">未关联</el-tag>
+          <el-button
+            v-if="canEditInstallPath"
+            link
+            type="primary"
+            size="small"
+            @click="openBindCi(selected)"
+          >{{ selected.cmdbLinked ? '改绑' : '绑定' }}</el-button>
+        </div>
+        <div class="status-item">
+          <span class="status-label">安装目录</span>
+          <span class="install-path-text">{{ selected.installPath || '（默认）' }}</span>
+          <el-button
+            v-if="canEditInstallPath"
+            link
+            type="primary"
+            size="small"
+            @click="openInstallPathEditor(selected)"
+          >编辑</el-button>
         </div>
         <div class="status-item">
           <span class="status-label">当前问题</span>
@@ -953,6 +1003,53 @@
         <el-button type="primary" :loading="massSaving" @click="submitMassUpdate">更新</el-button>
       </template>
     </el-dialog>
+
+    <el-dialog
+      v-model="conflictVisible"
+      title="关联冲突（未自动绑定）"
+      width="780px"
+      destroy-on-close
+    >
+      <el-alert
+        type="warning"
+        :closable="false"
+        show-icon
+        title="以下主机的 IP 命中多台配置项，已跳过自动关联。请选择正确配置项后绑定；已有关联的主机不会被同步改绑。"
+        class="scheme-alert"
+      />
+      <el-table :data="syncConflicts" size="small" max-height="420">
+        <el-table-column prop="hostname" label="主机" min-width="140" />
+        <el-table-column prop="ip" label="主 IP" width="130" />
+        <el-table-column label="候选配置项" min-width="260">
+          <template #default="{ row }">
+            <el-select v-model="conflictPick[row.hostId]" filterable placeholder="选择配置项" style="width: 100%">
+              <el-option
+                v-for="c in row.candidates"
+                :key="c.ciId"
+                :label="`${c.name}（${c.matchedIp}）`"
+                :value="c.ciId"
+              />
+            </el-select>
+          </template>
+        </el-table-column>
+        <el-table-column label="操作" width="100" fixed="right">
+          <template #default="{ row }">
+            <el-button
+              link
+              type="primary"
+              :disabled="!conflictPick[row.hostId]"
+              :loading="conflictBinding === row.hostId"
+              @click="bindConflictCi(row)"
+            >
+              绑定
+            </el-button>
+          </template>
+        </el-table-column>
+      </el-table>
+      <template #footer>
+        <el-button type="primary" @click="conflictVisible = false">关闭</el-button>
+      </template>
+    </el-dialog>
   </div>
 </template>
 
@@ -989,7 +1086,11 @@ import {
   updateMonitorHost,
   saveHostMacros,
   syncHosts,
+  getAgentInstallDefaults,
+  updateHostInstallPath,
+  updateHostCiLink,
   type AgentPackage,
+  type SyncCiConflict,
   type CreateMonitorHostInput,
   type GovernanceData,
   type HostItem,
@@ -1009,13 +1110,61 @@ import {
   type UpdateMonitorHostInput,
 } from '../../api/monitor'
 import HostAvailabilityCell from './HostAvailabilityCell.vue'
+import { openZabbixHost, type ZabbixHostDeepLinkKind } from '../../utils/zabbixFrontend'
 
 const router = useRouter()
 const route = useRoute()
 const user = useUserStore()
 const canOperate = computed(() => user.hasPermission('monitor:operate'))
 const canAgent = computed(() => user.hasPermission('monitor:agent'))
+const canEditInstallPath = computed(() => canAgent.value || canOperate.value)
 const isAdmin = computed(() => user.role === 'admin')
+
+const defaultInstallPath = ref('')
+async function loadDefaultInstallPath() {
+  try {
+    const d = await getAgentInstallDefaults()
+    defaultInstallPath.value = d.defaultInstallPath || ''
+  } catch {
+    defaultInstallPath.value = ''
+  }
+}
+
+async function openInstallPathEditor(row: MonitorHost) {
+  if (!instanceCode.value || !row?.hostId) return
+  const { value } = await ElMessageBox.prompt(
+    `主机 ${row.displayName || row.hostname} 的 Agent 安装目录。留空则启停时用全局默认${defaultInstallPath.value ? `（${defaultInstallPath.value}）` : ''}。非平台安装的机器也可在此补录。`,
+    '编辑安装目录',
+    {
+      inputValue: row.installPath || '',
+      inputPlaceholder: defaultInstallPath.value || '/opt/.../zabbix_agentd',
+      confirmButtonText: '保存',
+      cancelButtonText: '取消',
+      inputValidator: (v) => {
+        const p = (v ?? '').trim()
+        if (!p) return true
+        if (!p.startsWith('/') || p.includes('..') || p.length > 512) {
+          return '须为绝对路径，且不含 ..'
+        }
+        return true
+      },
+    },
+  )
+  try {
+    const res = await updateHostInstallPath(instanceCode.value, row.hostId, {
+      installPath: (value ?? '').trim(),
+      hostname: row.hostname,
+      ip: row.ip,
+    })
+    row.installPath = res.installPath ?? null
+    if (selected.value?.hostId === row.hostId) {
+      selected.value = { ...selected.value, installPath: res.installPath ?? null }
+    }
+    ElMessage.success(res.installPath ? '安装目录已更新' : '已清空，启停将使用全局默认目录')
+  } catch {
+    // 拦截器已提示
+  }
+}
 
 /** 无 ZBX 接口时 Agent 列显示 —，不显示「未知」 */
 function hasAgentInterface(row: MonitorHost | null | undefined) {
@@ -1103,6 +1252,25 @@ const schemeBlockedReason = computed(() => {
 
 const instances = ref<MonitorInstance[]>([])
 const instanceCode = ref('')
+const currentFrontendUrl = computed(() => {
+  const inst = instances.value.find((i) => i.code === instanceCode.value)
+  const url = inst?.frontendUrl?.trim()
+  return url || ''
+})
+
+function openHostInZabbix(row: MonitorHost, kind: ZabbixHostDeepLinkKind | string = 'dashboard') {
+  if (!row?.hostId) return
+  if (!currentFrontendUrl.value) {
+    ElMessage.warning('请先在 zabbix-ctl.toml 的该实例下配置 frontend_url（Zabbix 前端根地址）')
+    return
+  }
+  const linkKind: ZabbixHostDeepLinkKind =
+    kind === 'problems' || kind === 'edit' ? kind : 'dashboard'
+  if (!openZabbixHost(currentFrontendUrl.value, row.hostId, linkKind)) {
+    ElMessage.warning('无法打开 Zabbix：缺少前端地址或主机 ID')
+  }
+}
+
 const search = ref('')
 const hostFilter = ref('')
 const groupId = ref('')
@@ -1260,6 +1428,7 @@ function severityLabel(value: string) {
 }
 
 onMounted(async () => {
+  void loadDefaultInstallPath()
   try {
     const qSearch = typeof route.query.search === 'string' ? route.query.search.trim() : ''
     if (qSearch) search.value = qSearch
@@ -1401,12 +1570,111 @@ function goAsset(ciId: string) {
   router.push(`/assets/${ciId}`)
 }
 
+const conflictVisible = ref(false)
+const syncConflicts = ref<SyncCiConflict[]>([])
+const conflictPick = reactive<Record<string, string>>({})
+const conflictBinding = ref('')
+
+function showSyncResult(res: {
+  synced: number
+  linked?: number
+  preserved?: number
+  conflictCount?: number
+  conflicts?: SyncCiConflict[]
+}, scoped: boolean) {
+  const linked = res.linked ?? 0
+  const preserved = res.preserved ?? 0
+  const conflicts = res.conflicts ?? []
+  const parts = [
+    `对照 ${res.synced} 台`,
+    `新关联 ${linked}`,
+    `保留已有 ${preserved}`,
+  ]
+  if (conflicts.length) {
+    parts.push(`冲突 ${conflicts.length}`)
+  }
+  ElMessage.success(`${scoped ? '勾选同步' : '全量同步'}完成：${parts.join('，')}`)
+  if (conflicts.length) {
+    syncConflicts.value = conflicts
+    for (const c of conflicts) {
+      conflictPick[c.hostId] = c.candidates.length === 1 ? c.candidates[0].ciId : ''
+    }
+    conflictVisible.value = true
+  }
+}
+
+async function bindConflictCi(row: SyncCiConflict) {
+  if (!instanceCode.value) return
+  const ciId = conflictPick[row.hostId]
+  if (!ciId) return
+  conflictBinding.value = row.hostId
+  try {
+    await updateHostCiLink(instanceCode.value, row.hostId, {
+      ciId,
+      hostname: row.hostname,
+      ip: row.ip,
+    })
+    ElMessage.success(`已绑定 ${row.hostname || row.hostId}`)
+    syncConflicts.value = syncConflicts.value.filter((c) => c.hostId !== row.hostId)
+    if (!syncConflicts.value.length) conflictVisible.value = false
+    await loadHosts()
+  } catch {
+    // 拦截器已提示
+  } finally {
+    conflictBinding.value = ''
+  }
+}
+
+async function openBindCi(row: MonitorHost) {
+  if (!instanceCode.value || !row?.hostId) return
+  try {
+    const page = await listCiInstances({ page: 1, pageSize: 200, keyword: row.ip || row.hostname || '' })
+    const items = page.items || []
+    if (!items.length) {
+      ElMessage.warning('未找到可绑定的配置项，请先在资产中维护业务IP/运维IP')
+      return
+    }
+    syncConflicts.value = [{
+      hostId: row.hostId,
+      hostname: row.hostname,
+      ip: row.ip || '',
+      matchIps: row.ips || [],
+      candidates: items.slice(0, 50).map((it) => {
+        const biz = String(it.attributes?.ip ?? '')
+        const ops = String(it.attributes?.mgmt_ip ?? '')
+        return {
+          ciId: it.id,
+          name: it.name,
+          matchedIp: biz || ops || '',
+        }
+      }),
+    }]
+    conflictPick[row.hostId] = row.ciId || ''
+    conflictVisible.value = true
+  } catch {
+    // 拦截器已提示
+  }
+}
+
 async function doSync() {
   if (!instanceCode.value) return
+  const ids = selectedIds.value.filter(Boolean)
+  if (!ids.length) {
+    try {
+      await ElMessageBox.confirm(
+        '未勾选主机时将同步本实例全部启用主机并按 IP 关联配置项。已有关联不会被改绑；IP 命中多台配置项时跳过并列出冲突。主机量大时可能较慢。是否继续全量同步？',
+        '全量关联资源',
+        { type: 'warning', confirmButtonText: '继续全量', cancelButtonText: '取消' },
+      )
+    } catch {
+      return
+    }
+  }
   syncing.value = true
   try {
-    const res = await syncHosts(instanceCode.value)
-    ElMessage.success(`已按 IP 关联 ${res.synced} 台主机与配置项`)
+    const res = await syncHosts(instanceCode.value, ids.length ? ids : undefined)
+    showSyncResult(res, !!ids.length)
+    await loadHosts()
   } finally {
     syncing.value = false
   }
@@ -2168,8 +2436,12 @@ async function refreshTask(id: string) {
 }
 .detail-head {
   display: flex;
+  align-items: flex-start;
   justify-content: space-between;
-  align-items: center;
+  gap: 12px;
+}
+.detail-actions {
+  flex-shrink: 0;
 }
 .detail-title {
   font-size: 16px;
@@ -2230,6 +2502,14 @@ async function refreshTask(id: string) {
 .status-item .danger {
   color: var(--el-color-danger);
   font-weight: 600;
+}
+.install-path-text {
+  max-width: 280px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 12px;
 }
 .detail-tabs {
   margin-top: 8px;

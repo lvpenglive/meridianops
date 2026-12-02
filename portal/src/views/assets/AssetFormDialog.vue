@@ -67,6 +67,12 @@
             />
           </el-select>
         </el-form-item>
+        <el-form-item label="SSH 通道">
+          <el-select v-model="form.sshExecMode" style="width: 100%">
+            <el-option label="自动（按监控 Proxy 解析跳板）" value="auto" />
+            <el-option label="强制直连" value="direct" />
+          </el-select>
+        </el-form-item>
       </div>
 
       <div v-if="attrs.length" class="form-section">
@@ -100,9 +106,10 @@
           <el-input
             v-else
             v-model="form.attributes[attr.code]"
-            :placeholder="`输入${attr.name}`"
+            :placeholder="attrPlaceholder(attr)"
             clearable
           />
+          <div v-if="attrTip(attr.code)" class="attr-tip">{{ attrTip(attr.code) }}</div>
         </el-form-item>
       </div>
     </el-form>
@@ -146,7 +153,8 @@ const props = withDefaults(
 
 const emit = defineEmits<{
   'update:modelValue': [boolean]
-  saved: []
+  /** 创建成功时带回新实例，便于父页自动建关系 */
+  saved: [instance?: CiInstance]
 }>()
 
 const formRef = ref<FormInstance>()
@@ -163,6 +171,7 @@ const form = reactive({
   tags: '',
   ownerIds: [] as string[],
   sshCredentialId: null as number | null,
+  sshExecMode: 'auto' as 'auto' | 'direct',
   attributes: {} as Record<string, any>,
 })
 
@@ -182,6 +191,18 @@ function userOptionLabel(u: CmdbUserOption) {
   return name && name !== u.username ? `${name}（${u.username}）` : u.username
 }
 
+function attrPlaceholder(attr: CiModelAttr) {
+  if (attr.code === 'ip') return '业务网地址，建议与 Zabbix 主接口一致'
+  if (attr.code === 'mgmt_ip') return '运维网地址，SSH / 安装 / 启停优先走这里'
+  return `输入${attr.name}`
+}
+
+function attrTip(code: string) {
+  if (code === 'ip') return '双网卡时必填业务面；关联资源会与 Zabbix 全部 Agent IP 匹配'
+  if (code === 'mgmt_ip') return '单网卡可留空（回退业务IP）；有值时 SSH 只走运维IP'
+  return ''
+}
+
 function resetForm() {
   form.id = ''
   form.modelId = ''
@@ -190,6 +211,7 @@ function resetForm() {
   form.tags = ''
   form.ownerIds = []
   form.sshCredentialId = null
+  form.sshExecMode = 'auto'
   form.attributes = {}
   attrs.value = []
 }
@@ -242,6 +264,7 @@ async function hydrate() {
         ? [row.ownerId]
         : []
     form.sshCredentialId = row.sshCredentialId ?? null
+    form.sshExecMode = row.sshExecMode === 'direct' ? 'direct' : 'auto'
     form.attributes = { ...(row.attributes || {}) }
     await onModelChange(row.modelId)
   } else {
@@ -270,12 +293,15 @@ async function onSubmit() {
         ownerIds: form.ownerIds,
         attributes: form.attributes,
         sshCredentialId: form.sshCredentialId,
+        sshExecMode: form.sshExecMode === 'direct' ? 'direct' : null,
       }
       if (props.mode === 'edit') {
         await updateCiInstance(form.id, payload)
         ElMessage.success('更新成功')
+        emit('update:modelValue', false)
+        emit('saved')
       } else {
-        const created = await createCiInstance({
+        let created = await createCiInstance({
           modelId: form.modelId,
           name: payload.name,
           status: payload.status,
@@ -283,20 +309,21 @@ async function onSubmit() {
           ownerIds: payload.ownerIds,
           attributes: payload.attributes,
         })
-        if (form.sshCredentialId != null && created?.id) {
-          await updateCiInstance(created.id, {
+        if ((form.sshCredentialId != null || form.sshExecMode === 'direct') && created?.id) {
+          created = await updateCiInstance(created.id, {
             name: payload.name,
             status: payload.status,
             tags: payload.tags,
             ownerIds: payload.ownerIds,
             attributes: payload.attributes,
             sshCredentialId: form.sshCredentialId,
+            sshExecMode: payload.sshExecMode,
           })
         }
         ElMessage.success('创建成功')
+        emit('update:modelValue', false)
+        emit('saved', created)
       }
-      emit('update:modelValue', false)
-      emit('saved')
     } catch (e: unknown) {
       const msg = e instanceof Error ? e.message : '操作失败'
       ElMessage.error(msg)
@@ -323,5 +350,11 @@ watch(
   font-weight: 600;
   color: var(--el-text-color-secondary);
   margin-bottom: 12px;
+}
+.attr-tip {
+  margin-top: 4px;
+  font-size: 12px;
+  line-height: 1.4;
+  color: var(--el-text-color-secondary);
 }
 </style>

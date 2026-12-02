@@ -40,7 +40,10 @@
           </div>
         </el-form-item>
         <el-form-item label="安装目录">
-          <el-input v-model="installPath" style="width: 560px" placeholder="/opt/ITM/IIM/zabbix_agentd" />
+          <el-input v-model="installPath" style="width: 560px" :placeholder="installPathPlaceholder" />
+          <div v-if="installPathPlaceholder" class="field-hint">
+            留空则安装到默认目录 {{ installPathPlaceholder }}，可在 Gateway 配置 [zabbix_ctl].default_install_path 修改。
+          </div>
         </el-form-item>
         <el-form-item label="配置项">
           <el-select
@@ -139,6 +142,14 @@
             placeholder="可选；Proxy Group 主动检查用分号分隔"
           />
         </el-form-item>
+        <el-form-item label="登记状态">
+          <el-checkbox v-model="disableAfterInstall">
+            验证通过后禁用监控
+          </el-checkbox>
+          <div class="field-hint">
+            安装后仍会先启用主机并等 agent.ping 通，通过后再禁用，避免立刻告警。就绪后可在名册里启用。
+          </div>
+        </el-form-item>
         <el-form-item>
           <el-button
             v-permission="'monitor:agent'"
@@ -170,6 +181,7 @@ import { onBeforeUnmount, onMounted, ref } from 'vue'
 import { ElMessage } from 'element-plus'
 import { listCiInstances } from '../../api/cmdb'
 import {
+  getAgentInstallDefaults,
   getTask,
   installAgents,
   listAgentPackages,
@@ -193,7 +205,9 @@ const instances = ref<MonitorInstance[]>([])
 const instanceCode = ref('')
 const packages = ref<AgentPackage[]>([])
 const packageId = ref('')
-const installPath = ref('/opt/ITM/IIM/zabbix_agentd')
+const installPath = ref('')
+/** 占位与初始值同源，都来自 Gateway 配置的 defaultInstallPath，不在前端写死。 */
+const installPathPlaceholder = ref('')
 const confSuffix = ref('')
 const confMaps = ref<ProxyConfMap[]>([])
 const hostGroups = ref<MonitorGroupRef[]>([])
@@ -212,22 +226,30 @@ const templateIds = ref<string[]>([])
 const server = ref('')
 const agentPort = ref('')
 const serverActive = ref('')
+/** 默认勾选：装完验证后禁用，减少误告警 */
+const disableAfterInstall = ref(true)
 const submitting = ref(false)
 const task = ref<MonitorTask | null>(null)
 let pollTimer: number | undefined
 
 onMounted(async () => {
-  const [inst, pkgs, maps] = await Promise.all([
+  const [inst, pkgs, maps, defaults] = await Promise.all([
     listInstances(),
     listAgentPackages().catch(() => [] as AgentPackage[]),
     listProxyConfMaps().catch(() => [] as ProxyConfMap[]),
+    // 失败不阻塞页面：留空提交时后端仍会回退内置默认。
+    getAgentInstallDefaults().catch(() => null),
   ])
   instances.value = inst
   packages.value = pkgs.filter((p) => p.enabled)
   confMaps.value = maps
   packageId.value = packages.value[0]?.id || ''
-  if (packages.value[0]?.defaultInstallPath) {
-    installPath.value = packages.value[0].defaultInstallPath
+  const defaultPath =
+    defaults?.defaultInstallPath || packages.value[0]?.defaultInstallPath || ''
+  if (defaultPath) {
+    installPathPlaceholder.value = defaultPath
+    // 不覆盖用户已输入的路径
+    if (!installPath.value.trim()) installPath.value = defaultPath
   }
   instanceCode.value = instances.value[0]?.code || ''
   if (instanceCode.value) await loadOptions()
@@ -346,7 +368,8 @@ async function submit() {
     ElMessage.warning('请填实例、安装包、配置项、主机组和模板')
     return
   }
-  if (!installPath.value.trim().startsWith('/')) {
+  const path = installPath.value.trim()
+  if (path && !path.startsWith('/')) {
     ElMessage.warning('安装目录需为绝对路径')
     return
   }
@@ -378,13 +401,14 @@ async function submit() {
       groupIds: groupIds.value,
       templateIds: templateIds.value,
       packageId: packageId.value,
-      installPath: installPath.value.trim(),
+      installPath: path || undefined,
       confSuffix: confSuffix.value.trim() || undefined,
       server: server.value.trim() || undefined,
       agentPort: portRaw || undefined,
       serverActive: serverActive.value.trim() || undefined,
       proxyId: channel.value === 'proxy' ? proxyId.value : undefined,
       proxyGroupId: channel.value === 'proxyGroup' ? proxyGroupId.value : undefined,
+      disableAfterInstall: disableAfterInstall.value,
     })
     ElMessage.success('安装任务已创建')
     await refresh(res.id)

@@ -13,6 +13,13 @@
         <el-button v-permission="'monitor:agent'" @click="router.push('/monitor/agent-packages')">
           部署配置
         </el-button>
+        <el-button
+          v-permission="'monitor:agent'"
+          :loading="syncing"
+          @click="doSync"
+        >
+          同步对照
+        </el-button>
         <el-button :icon="Refresh" :loading="loading" @click="loadHosts">刷新</el-button>
       </div>
     </div>
@@ -123,9 +130,9 @@
           </div>
         </template>
       </el-table-column>
-      <el-table-column label="IP / 端口" width="160">
+      <el-table-column label="IP / 端口" min-width="180">
         <template #default="{ row }">
-          {{ row.ip || '—' }}<template v-if="row.port">:{{ row.port }}</template>
+          {{ (row.ips || []).length > 1 ? row.ips.join(' / ') : (row.ip || '—') }}<template v-if="row.port">:{{ row.port }}</template>
         </template>
       </el-table-column>
       <el-table-column label="Agent 状态" width="110">
@@ -150,7 +157,26 @@
           <span v-else class="muted">—</span>
         </template>
       </el-table-column>
-      <el-table-column label="操作" width="220" fixed="right">
+      <el-table-column label="监控通道" width="120">
+        <template #default="{ row }">{{ channelLabel(row) }}</template>
+      </el-table-column>
+      <el-table-column label="SSH 路径" width="110">
+        <template #default="{ row }">
+          <el-tag
+            v-if="row.sshPath === 'jump'"
+            type="warning"
+            size="small"
+            effect="plain"
+          >跳板</el-tag>
+          <el-tag v-else type="info" size="small" effect="plain">直连</el-tag>
+        </template>
+      </el-table-column>
+      <el-table-column label="安装目录" min-width="180" show-overflow-tooltip>
+        <template #default="{ row }">
+          <span>{{ row.installPath || '（默认）' }}</span>
+        </template>
+      </el-table-column>
+      <el-table-column label="操作" width="280" fixed="right">
         <template #default="{ row }">
           <template v-if="canAgent">
             <el-button
@@ -180,6 +206,7 @@
               </el-button>
               <el-button link type="primary" @click="runOne('restart', row)">重启</el-button>
             </template>
+            <el-button link type="primary" @click="openInstallPath(row)">安装目录</el-button>
           </template>
           <el-button link @click="goRoster(row)">名册</el-button>
         </template>
@@ -223,9 +250,12 @@ import { ArrowDown, Cpu, Refresh } from '@element-plus/icons-vue'
 import { useUserStore } from '../../stores/user'
 import {
   createTask,
+  getAgentInstallDefaults,
   getTask,
   listHosts,
   listInstances,
+  syncHosts,
+  updateHostInstallPath,
   type AgentLifecycleStatus,
   type AgentStatusSummary,
   type MonitorAction,
@@ -250,6 +280,7 @@ const matched = ref(0)
 const page = ref(1)
 const pageSize = ref(20)
 const loading = ref(false)
+const syncing = ref(false)
 const summary = ref<AgentStatusSummary>({ running: 0, stopped: 0, absent: 0, unknown: 0 })
 const task = ref<MonitorTask | null>(null)
 const taskSubmitting = ref(false)
@@ -282,6 +313,86 @@ function statusTagType(st?: AgentLifecycleStatus | null) {
       return 'info'
     default:
       return 'warning'
+  }
+}
+
+function channelLabel(row: MonitorHost) {
+  if (row.channel === 'proxyGroup') {
+    return row.proxyGroupId ? `组 ${row.proxyGroupId}` : 'Proxy Group'
+  }
+  if (row.channel === 'proxy' || row.proxyId) {
+    return row.proxyId ? `Proxy ${row.proxyId}` : 'Proxy'
+  }
+  return '直连 Server'
+}
+
+const defaultInstallPath = ref('')
+async function loadDefaultInstallPath() {
+  try {
+    const d = await getAgentInstallDefaults()
+    defaultInstallPath.value = d.defaultInstallPath || ''
+  } catch {
+    defaultInstallPath.value = ''
+  }
+}
+
+async function openInstallPath(row: MonitorHost) {
+  if (!instanceCode.value) return
+  const { value } = await ElMessageBox.prompt(
+    `主机 ${row.displayName || row.hostname} 的 Agent 安装目录。留空则启停时用全局默认${defaultInstallPath.value ? `（${defaultInstallPath.value}）` : ''}。`,
+    '编辑安装目录',
+    {
+      inputValue: row.installPath || '',
+      inputPlaceholder: defaultInstallPath.value || '/opt/.../zabbix_agentd',
+      confirmButtonText: '保存',
+      cancelButtonText: '取消',
+      inputValidator: (v) => {
+        const p = (v ?? '').trim()
+        if (!p) return true
+        if (!p.startsWith('/') || p.includes('..') || p.length > 512) {
+          return '须为绝对路径，且不含 ..'
+        }
+        return true
+      },
+    },
+  )
+  try {
+    const res = await updateHostInstallPath(instanceCode.value, row.hostId, {
+      installPath: (value ?? '').trim(),
+      hostname: row.hostname,
+      ip: row.ip,
+    })
+    row.installPath = res.installPath ?? null
+    ElMessage.success(res.installPath ? '安装目录已更新' : '已清空，启停将使用全局默认目录')
+  } catch {
+    // 拦截器已提示
+  }
+}
+
+async function doSync() {
+  if (!instanceCode.value || syncing.value) return
+  try {
+    await ElMessageBox.confirm(
+      '将同步本实例全部启用主机对照（含 Proxy 通道），主机量大时可能较慢。是否继续？',
+      '同步对照',
+      { type: 'warning', confirmButtonText: '继续', cancelButtonText: '取消' },
+    )
+  } catch {
+    return
+  }
+  syncing.value = true
+  try {
+    const res = await syncHosts(instanceCode.value)
+    const conflicts = res.conflictCount ?? res.conflicts?.length ?? 0
+    ElMessage.success(
+      `已同步 ${res.synced} 台：新关联 ${res.linked ?? 0}，保留 ${res.preserved ?? 0}` +
+        (conflicts ? `，冲突 ${conflicts}（请到名册处理）` : ''),
+    )
+    await loadHosts()
+  } catch {
+    /* request 已提示 */
+  } finally {
+    syncing.value = false
   }
 }
 
@@ -412,6 +523,7 @@ async function refreshTask(id: string) {
 }
 
 onMounted(async () => {
+  void loadDefaultInstallPath()
   try {
     instances.value = await listInstances()
     if (instances.value.length) {

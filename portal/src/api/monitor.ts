@@ -5,6 +5,8 @@ export interface MonitorInstance {
   name: string
   tokenConfigured: boolean
   protected?: boolean
+  /** Zabbix 前端根地址；未配置时无法深链打开 */
+  frontendUrl?: string | null
 }
 
 export interface MonitorGroupRef {
@@ -45,6 +47,8 @@ export interface MonitorHost {
   /** Zabbix status：0 启用 / 1 禁用 */
   status?: string
   ip: string
+  /** Agent 全部接口 IP（双网卡时多于 1 个） */
+  ips?: string[]
   /** Agent 接口端口（Zabbix host interface） */
   port?: string | null
   /** Agent 通断：以 agent.ping 为准 */
@@ -74,6 +78,16 @@ export interface MonitorHost {
   /** 关联配置项是否已绑定 SSH 凭据 */
   sshCredentialBound?: boolean
   sshCredentialId?: number | null
+  /** 资产 SSH 通道：auto|direct */
+  sshExecMode?: string | null
+  /** Zabbix 监控通道：direct|proxy|proxyGroup */
+  channel?: string | null
+  proxyId?: string | null
+  proxyGroupId?: string | null
+  /** SSH 运维路径：direct 直连 / jump 经 ProxyJump */
+  sshPath?: 'direct' | 'jump' | string | null
+  /** 是否已配置可用 SSH 跳板 */
+  sshJumpConfigured?: boolean
   groups?: MonitorGroupRef[]
 }
 
@@ -208,8 +222,46 @@ export function hostTriggers(code: string, hostId: string): Promise<HostTrigger[
   return request.get(`/monitor/instances/${code}/hosts/${hostId}/triggers`)
 }
 
-export function syncHosts(code: string): Promise<{ synced: number }> {
-  return request.post(`/monitor/instances/${code}/sync`)
+export interface SyncCiCandidate {
+  ciId: string
+  name: string
+  matchedIp: string
+}
+
+export interface SyncCiConflict {
+  hostId: string
+  hostname: string
+  ip: string
+  matchIps?: string[]
+  candidates: SyncCiCandidate[]
+}
+
+export interface SyncHostsResult {
+  synced: number
+  /** 本次新自动关联数 */
+  linked?: number
+  /** 已有关联被保留、未改绑 */
+  preserved?: number
+  conflictCount?: number
+  conflicts?: SyncCiConflict[]
+}
+
+export function syncHosts(code: string, hostIds?: string[]): Promise<SyncHostsResult> {
+  // 全量对照可能较慢；传 hostIds 时只同步勾选主机
+  return request.post(
+    `/monitor/instances/${code}/sync`,
+    hostIds?.length ? { hostIds } : {},
+    { timeout: 300000 },
+  )
+}
+
+/** 手工绑定/改绑/解除主机与配置项（空 ciId 解除）。同步不会覆盖已有关联。 */
+export function updateHostCiLink(
+  code: string,
+  hostId: string,
+  data: { ciId: string; hostname?: string; ip?: string },
+): Promise<{ hostId: string; ciId?: string | null; cmdbLinked: boolean }> {
+  return request.put(`/monitor/instances/${code}/hosts/${hostId}/ci-link`, data)
 }
 
 export interface GovernanceProxy {
@@ -336,6 +388,15 @@ export interface HostLinkage {
 
 export function hostLinkage(code: string, hostId: string): Promise<HostLinkage> {
   return request.get(`/monitor/instances/${code}/hosts/${hostId}/linkage`)
+}
+
+/** 更新对照表安装路径；空字符串清空后启停回退全局默认目录。 */
+export function updateHostInstallPath(
+  code: string,
+  hostId: string,
+  data: { installPath: string; hostname?: string; ip?: string },
+): Promise<{ hostId: string; installPath?: string | null; hostname?: string; ip?: string; ciId?: string | null }> {
+  return request.put(`/monitor/instances/${code}/hosts/${hostId}/install-path`, data)
 }
 
 export function linkHostTemplates(
@@ -505,6 +566,8 @@ export function installAgents(data: {
   packageId: string
   installPath?: string
   confSuffix?: string
+  /** 验证 agent.ping 通过后禁用主机，避免立刻告警 */
+  disableAfterInstall?: boolean
   concurrency?: number
 }): Promise<{ id: string }> {
   return request.post('/monitor/tasks', { ...data, action: 'install' })
@@ -530,6 +593,15 @@ export function listAgentPackages(): Promise<AgentPackage[]> {
   return request.get('/monitor/agent-packages')
 }
 
+/** 安装页默认目录，来自 Gateway toml `[zabbix_ctl].default_install_path`，与具体包无关。 */
+export interface AgentInstallDefaults {
+  defaultInstallPath: string
+}
+
+export function getAgentInstallDefaults(): Promise<AgentInstallDefaults> {
+  return request.get('/monitor/agent-install-defaults')
+}
+
 export function uploadAgentPackage(form: FormData): Promise<AgentPackage> {
   return request.post('/monitor/agent-packages', form, { timeout: 300000 })
 }
@@ -550,6 +622,8 @@ export interface ProxyConfMap {
   instanceCode: string
   proxyGroupId: string
   confSuffix: string
+  /** 组内用作 SSH 跳板的 Proxy ID */
+  jumpProxyId?: string | null
   remark?: string | null
   createdAt?: string | null
 }
@@ -562,6 +636,7 @@ export function upsertProxyConfMap(data: {
   instanceCode: string
   proxyGroupId: string
   confSuffix: string
+  jumpProxyId?: string
   remark?: string
 }): Promise<ProxyConfMap[]> {
   return request.post('/monitor/proxy-conf-maps', data)
@@ -569,6 +644,42 @@ export function upsertProxyConfMap(data: {
 
 export function deleteProxyConfMap(id: number): Promise<{ id: number }> {
   return request.delete(`/monitor/proxy-conf-maps/${id}`)
+}
+
+/** Proxy SSH 跳板：Gateway 经该主机再 SSH 到业务机 */
+export interface MonitorSshJump {
+  id: number
+  instanceCode: string
+  proxyId: string
+  proxyName?: string | null
+  jumpHost: string
+  jumpPort: number
+  credentialId: number
+  credentialName?: string | null
+  enabled: boolean
+  remark?: string | null
+  createdAt?: string | null
+}
+
+export function listSshJumps(): Promise<MonitorSshJump[]> {
+  return request.get('/monitor/ssh-jumps')
+}
+
+export function upsertSshJump(data: {
+  instanceCode: string
+  proxyId: string
+  proxyName?: string
+  jumpHost: string
+  jumpPort?: number
+  credentialId: number
+  enabled?: boolean
+  remark?: string
+}): Promise<MonitorSshJump[]> {
+  return request.post('/monitor/ssh-jumps', data)
+}
+
+export function deleteSshJump(id: number): Promise<{ id: number }> {
+  return request.delete(`/monitor/ssh-jumps/${id}`)
 }
 
 export function ackMonitorEvent(
