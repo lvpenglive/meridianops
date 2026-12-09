@@ -22,6 +22,21 @@ const CODE_MENU: Record<string, PermMenuNode> = {
   'monitor:operate': { parent: '主机监控', child: '代理管理' },
   'monitor:agent': { parent: '主机监控', child: '部署配置' },
   'monitor:template': { parent: '主机监控', child: '模板库' },
+  'dashboard:read': { parent: '工作台', child: '个人工作台' },
+  'cost:read': { parent: '运营分析', child: '费用中心（规划中）' },
+  'ci_model:read': { parent: '资产管理', child: 'CI 模型' },
+  'relation_type:read': { parent: '资产管理', child: '关系类型' },
+  'topology:read': { parent: '资产管理', child: '拓扑视图' },
+  'sync_source:read': { parent: '资产管理', child: '数据源同步' },
+  'container:read': { parent: '资产管理', child: '容器管理（规划中）' },
+  'database:read': { parent: '资产管理', child: 'DB数据库（规划中）' },
+  'config:read': { parent: '资产管理', child: '配置中心（规划中）' },
+  'agent_mgmt:read': { parent: '主机监控', child: '代理管理' },
+  'template_lib:read': { parent: '主机监控', child: '模板库' },
+  'ticket_stats:read': { parent: '运维流程', child: '工单统计' },
+  'component_status:read': { parent: '后台管理', child: '组件状态' },
+  'api_token:read': { parent: '后台管理', child: 'API 令牌' },
+  'license_mgmt:read': { parent: '后台管理', child: '授权管理' },
 }
 
 const PREFIX_MENU: Record<string, PermMenuNode> = {
@@ -51,11 +66,12 @@ const PREFIX_MENU: Record<string, PermMenuNode> = {
   dict: { parent: '后台管理', child: '字典管理' },
 }
 
-const PARENT_ORDER = ['运营分析', '资产管理', '监控告警', '主机监控', '运维流程', '后台管理']
+const PARENT_ORDER = ['工作台', '运营分析', '资产管理', '监控告警', '主机监控', '运维流程', '后台管理']
 
 const CHILD_ORDER = [
-  '态势中心', '报表中心', '审计中心', '费用中心',
-  '资产清单', 'CI 模型', '关系类型', '拓扑视图', '数据源同步', '容器管理', 'DB数据库', '配置中心',
+  '个人工作台',
+  '态势中心', '报表中心', '审计中心', '费用中心', '费用中心（规划中）',
+  '资产清单', 'CI 模型', '关系类型', '拓扑视图', '数据源同步', '容器管理', '容器管理（规划中）', 'DB数据库', 'DB数据库（规划中）', '配置中心', '配置中心（规划中）',
   '告警中心', '告警大屏', '通知通道', '通知策略', '告警组维护', '通知发送日志', '日志中心', 'AIOps运维',
   '主机名册', '代理管理', '模板库', '部署配置', '主机监控',
   '作业中心', '运维工具', 'SSH 凭据', '工单系统', '工单统计', '流程模板', '知识库',
@@ -128,6 +144,21 @@ const PERM_LABELS: Record<string, string> = {
   'monitor:operate': '启停代理',
   'monitor:agent': '安装/升级代理',
   'monitor:template': '设计监控模板',
+  'dashboard:read': '查看个人工作台',
+  'cost:read': '查看费用中心',
+  'ci_model:read': '查看 CI 模型',
+  'relation_type:read': '查看关系类型',
+  'topology:read': '查看拓扑视图',
+  'sync_source:read': '查看数据源同步',
+  'container:read': '查看容器管理',
+  'database:read': '查看 DB数据库',
+  'config:read': '查看配置中心',
+  'agent_mgmt:read': '查看代理管理',
+  'template_lib:read': '查看模板库',
+  'ticket_stats:read': '查看工单统计',
+  'component_status:read': '查看组件状态',
+  'api_token:read': '查看 API 令牌',
+  'license_mgmt:read': '查看授权管理',
 }
 
 /** 二级菜单下的动作文案（不再重复菜单名） */
@@ -197,6 +228,21 @@ const PERM_ACTION_LABELS: Record<string, string> = {
   'monitor:operate': '启停',
   'monitor:agent': '安装升级',
   'monitor:template': '模板设计',
+  'dashboard:read': '查看',
+  'cost:read': '查看',
+  'ci_model:read': '查看',
+  'relation_type:read': '查看',
+  'topology:read': '查看',
+  'sync_source:read': '查看',
+  'container:read': '查看',
+  'database:read': '查看',
+  'config:read': '查看',
+  'agent_mgmt:read': '查看',
+  'template_lib:read': '查看',
+  'ticket_stats:read': '查看',
+  'component_status:read': '查看',
+  'api_token:read': '查看',
+  'license_mgmt:read': '查看',
 }
 
 export function permissionPrefix(code: string): string {

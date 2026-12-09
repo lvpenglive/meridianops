@@ -381,9 +381,9 @@ function collectOpeneds(nodes: MenuNode[], out: string[] = []): string[] {
 
 const allMenuGroups: MenuGroup[] = [
   {
-    // 个人工作台不绑权限：无权限跳转与登录后的兜底落地页
+    // 个人工作台可在角色权限里单独授权；路由本身不拦截，保证登录后的兜底落地页还能打开
     type: 'sub', title: '工作台', icon: 'HomeFilled', children: [
-      { type: 'item', path: '/dashboard', title: '个人工作台', icon: 'HomeFilled' },
+      { type: 'item', path: '/dashboard', title: '个人工作台', icon: 'HomeFilled', permission: 'dashboard:read' },
     ]
   },
   {
@@ -391,19 +391,19 @@ const allMenuGroups: MenuGroup[] = [
       { type: 'item', path: '/overview', title: '态势中心', icon: 'Monitor', permission: 'overview:read' },
       { type: 'item', path: '/report', title: '报表中心', icon: 'TrendCharts', permission: 'report:read' },
       { type: 'item', path: '/audit', title: '审计中心', icon: 'Notebook', permission: 'audit:read' },
-      { type: 'item', path: '/cost', title: '费用中心', icon: 'Money', planned: true },
+      { type: 'item', path: '/cost', title: '费用中心', icon: 'Money', planned: true, permission: 'cost:read' },
     ]
   },
   {
     type: 'sub', title: '资产管理', icon: 'Platform', children: [
       { type: 'item', path: '/assets', title: '资产清单', icon: 'Connection', permission: 'asset:read' },
-      { type: 'item', path: '/cmdb/models', title: 'CI 模型', icon: 'Files', permission: 'asset:read' },
-      { type: 'item', path: '/cmdb/relation-types', title: '关系类型', icon: 'Link', permission: 'asset:read' },
-      { type: 'item', path: '/topology', title: '拓扑视图', icon: 'Share', permission: 'asset:read' },
-      { type: 'item', path: '/sync-sources', title: '数据源同步', icon: 'Promotion', permission: 'asset:read' },
-      { type: 'item', path: '/containers', title: '容器管理', icon: 'Box', planned: true },
-      { type: 'item', path: '/database', title: 'DB数据库', icon: 'Coin', planned: true },
-      { type: 'item', path: '/config', title: '配置中心', icon: 'Setting', planned: true },
+      { type: 'item', path: '/cmdb/models', title: 'CI 模型', icon: 'Files', permission: 'ci_model:read' },
+      { type: 'item', path: '/cmdb/relation-types', title: '关系类型', icon: 'Link', permission: 'relation_type:read' },
+      { type: 'item', path: '/topology', title: '拓扑视图', icon: 'Share', permission: 'topology:read' },
+      { type: 'item', path: '/sync-sources', title: '数据源同步', icon: 'Promotion', permission: 'sync_source:read' },
+      { type: 'item', path: '/containers', title: '容器管理', icon: 'Box', planned: true, permission: 'container:read' },
+      { type: 'item', path: '/database', title: 'DB数据库', icon: 'Coin', planned: true, permission: 'database:read' },
+      { type: 'item', path: '/config', title: '配置中心', icon: 'Setting', planned: true, permission: 'config:read' },
     ]
   },
   {
@@ -421,8 +421,8 @@ const allMenuGroups: MenuGroup[] = [
   {
     type: 'sub', title: '主机监控', icon: 'Monitor', children: [
       { type: 'item', path: '/monitor', title: '主机名册', icon: 'Monitor', permission: 'monitor:read' },
-      { type: 'item', path: '/monitor/agents', title: '代理管理', icon: 'Cpu', permission: 'monitor:read' },
-      { type: 'item', path: '/monitor/templates', title: '模板库', icon: 'Files', permission: 'monitor:read' },
+      { type: 'item', path: '/monitor/agents', title: '代理管理', icon: 'Cpu', permission: 'agent_mgmt:read' },
+      { type: 'item', path: '/monitor/templates', title: '模板库', icon: 'Files', permission: 'template_lib:read' },
       { type: 'item', path: '/monitor/agent-packages', title: '部署配置', icon: 'Box', permission: 'monitor:agent' },
     ]
   },
@@ -432,7 +432,7 @@ const allMenuGroups: MenuGroup[] = [
       { type: 'item', path: '/ops-tools', title: '运维工具', icon: 'SetUp', permission: 'ops_tool:read' },
       { type: 'item', path: '/system/credentials', title: 'SSH 凭据', icon: 'Key', permission: 'credential:read' },
       { type: 'item', path: '/tickets', title: '工单系统', icon: 'Tickets', permission: 'ticket:read' },
-      { type: 'item', path: '/tickets/stats', title: '工单统计', icon: 'DataAnalysis', permission: 'ticket:read' },
+      { type: 'item', path: '/tickets/stats', title: '工单统计', icon: 'DataAnalysis', permission: 'ticket_stats:read' },
       { type: 'item', path: '/workflows', title: '流程模板', icon: 'Share', permission: 'workflow:read' },
       { type: 'item', path: '/knowledge', title: '知识库', icon: 'Collection', permission: 'knowledge:read' },
     ]
@@ -443,10 +443,10 @@ const allMenuGroups: MenuGroup[] = [
       { type: 'item', path: '/system/roles', title: '角色管理', icon: 'UserFilled', permission: 'role:read' },
       { type: 'item', path: '/system/departments', title: '部门管理', icon: 'OfficeBuilding', permission: 'dept:read' },
       { type: 'item', path: '/system', title: '系统设置', icon: 'Tools', permission: 'system:read' },
-      { type: 'item', path: '/system/components', title: '组件状态', icon: 'Monitor', permission: 'system:read' },
-      { type: 'item', path: '/system/api-tokens', title: 'API 令牌', icon: 'Key', permission: 'system:read' },
+      { type: 'item', path: '/system/components', title: '组件状态', icon: 'Monitor', permission: 'component_status:read' },
+      { type: 'item', path: '/system/api-tokens', title: 'API 令牌', icon: 'Key', permission: 'api_token:read' },
       { type: 'item', path: '/system/dict', title: '字典管理', icon: 'Collection', permission: 'dict:read' },
-      { type: 'item', path: '/system/license', title: '授权管理', icon: 'Key', permission: 'system:read' },
+      { type: 'item', path: '/system/license', title: '授权管理', icon: 'Key', permission: 'license_mgmt:read' },
     ]
   },
 ]

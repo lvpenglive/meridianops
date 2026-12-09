@@ -42,37 +42,37 @@ const routes = [
         path: 'cmdb/models',
         name: 'CiModels',
         component: () => import('../views/cmdb/ModelsPage.vue'),
-        meta: { title: 'CI 模型', icon: 'Files', permission: 'asset:read' }
+        meta: { title: 'CI 模型', icon: 'Files', permission: 'ci_model:read' }
       },
       {
         path: 'cmdb/relation-types',
         name: 'CiRelationTypes',
         component: () => import('../views/cmdb/RelationTypesPage.vue'),
-        meta: { title: '关系类型', icon: 'Connection', permission: 'asset:read' }
+        meta: { title: '关系类型', icon: 'Connection', permission: 'relation_type:read' }
       },
       {
         path: 'topology',
         name: 'Topology',
         component: () => import('../views/topology/TopologyPage.vue'),
-        meta: { title: '拓扑视图', icon: 'Share', permission: 'asset:read' }
+        meta: { title: '拓扑视图', icon: 'Share', permission: 'topology:read' }
       },
       {
         path: 'sync-sources',
         name: 'SyncSources',
         component: () => import('../views/sync/SyncSourcesPage.vue'),
-        meta: { title: '数据源同步', icon: 'Connection', permission: 'asset:read' }
+        meta: { title: '数据源同步', icon: 'Connection', permission: 'sync_source:read' }
       },
       {
         path: 'containers',
         name: 'Containers',
         component: () => import('../views/containers/ContainersPage.vue'),
-        meta: { title: '容器管理', icon: 'Box' }
+        meta: { title: '容器管理', icon: 'Box', permission: 'container:read' }
       },
       {
         path: 'database',
         name: 'Database',
         component: () => import('../views/database/DatabasePage.vue'),
-        meta: { title: 'DB数据库', icon: 'Coin' }
+        meta: { title: 'DB数据库', icon: 'Coin', permission: 'database:read' }
       },
       {
         path: 'alerts',
@@ -134,7 +134,7 @@ const routes = [
         path: 'monitor/agents',
         name: 'MonitorAgents',
         component: () => import('../views/monitor/AgentManagePage.vue'),
-        meta: { title: '代理管理', icon: 'Cpu', permission: 'monitor:read' }
+        meta: { title: '代理管理', icon: 'Cpu', permission: 'agent_mgmt:read' }
       },
       {
         path: 'monitor/install',
@@ -152,7 +152,7 @@ const routes = [
         path: 'monitor/templates',
         name: 'MonitorTemplates',
         component: () => import('../views/monitor/TemplatesPage.vue'),
-        meta: { title: '模板库', icon: 'Files', permission: 'monitor:read' }
+        meta: { title: '模板库', icon: 'Files', permission: 'template_lib:read' }
       },
       {
         path: 'monitor/templates/:id',
@@ -164,13 +164,13 @@ const routes = [
         path: 'config',
         name: 'Config',
         component: () => import('../views/config/ConfigPage.vue'),
-        meta: { title: '配置中心', icon: 'Setting' }
+        meta: { title: '配置中心', icon: 'Setting', permission: 'config:read' }
       },
       {
         path: 'cost',
         name: 'Cost',
         component: () => import('../views/cost/CostPage.vue'),
-        meta: { title: '费用中心', icon: 'Money' }
+        meta: { title: '费用中心', icon: 'Money', permission: 'cost:read' }
       },
       {
         path: 'aiops',
@@ -200,7 +200,7 @@ const routes = [
         path: 'tickets/stats',
         name: 'TicketStats',
         component: () => import('../views/tickets/TicketStatsPage.vue'),
-        meta: { title: '工单统计', icon: 'DataAnalysis', permission: 'ticket:read' }
+        meta: { title: '工单统计', icon: 'DataAnalysis', permission: 'ticket_stats:read' }
       },
       {
         path: 'tickets/:id',
@@ -314,7 +314,7 @@ const routes = [
         path: 'system/components',
         name: 'SystemComponents',
         component: () => import('../views/system/ComponentsPage.vue'),
-        meta: { title: '组件状态', icon: 'Monitor', permission: 'system:read' }
+        meta: { title: '组件状态', icon: 'Monitor', permission: 'component_status:read' }
       },
       {
         path: 'system/settings',
@@ -324,7 +324,7 @@ const routes = [
         path: 'system/api-tokens',
         name: 'SystemApiTokens',
         component: () => import('../views/system/ApiTokensPage.vue'),
-        meta: { title: 'API 令牌', icon: 'Key', permission: 'system:read' }
+        meta: { title: 'API 令牌', icon: 'Key', permission: 'api_token:read' }
       },
       {
         path: 'system/dict',
@@ -336,7 +336,7 @@ const routes = [
         path: 'system/license',
         name: 'SystemLicense',
         component: () => import('../views/system/LicensePage.vue'),
-        meta: { title: '授权管理', icon: 'Key', permission: 'system:read' }
+        meta: { title: '授权管理', icon: 'Key', permission: 'license_mgmt:read' }
       },
       {
         path: 'system/credentials',
