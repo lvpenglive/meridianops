@@ -2,8 +2,8 @@
   <el-container class="main-layout">
     <el-aside :width="isCollapse ? '64px' : '220px'" class="sidebar">
       <div class="logo">
-        <span v-if="!isCollapse" class="logo-text">MeridianOps</span>
-        <span v-else class="logo-icon">M</span>
+        <span v-if="!isCollapse" class="logo-text">{{ branding.siteName }}</span>
+        <span v-else class="logo-icon">{{ branding.shortMark }}</span>
       </div>
       <div class="menu-scroll">
         <el-menu
@@ -146,7 +146,7 @@
         </router-view>
         <!-- 页脚授权标识 -->
         <div class="license-footer">
-          <span>© {{ new Date().getFullYear() }} MeridianOps</span>
+          <span>© {{ new Date().getFullYear() }} {{ branding.siteName }}</span>
           <span class="license-footer-divider">·</span>
           <el-tag :type="footerEditionTagType" size="small" effect="plain">{{ footerEditionLabel }}</el-tag>
           <template v-if="userStore.license?.customer">
@@ -169,6 +169,7 @@
 import { ref, computed, onMounted, onUnmounted } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { useUserStore, PERPETUAL_DAYS } from '../stores/user'
+import { useBrandingStore } from '../stores/branding'
 import { ElMessageBox, ElMessage } from 'element-plus'
 import { WarningFilled } from '@element-plus/icons-vue'
 import {
@@ -182,6 +183,7 @@ import {
 const route = useRoute()
 const router = useRouter()
 const userStore = useUserStore()
+const branding = useBrandingStore()
 
 const isCollapse = ref(false)
 const searchQuery = ref('')
@@ -586,6 +588,14 @@ async function handleCommand(command: string) {
   font-size: 18px;
   font-weight: bold;
   white-space: nowrap;
+  padding: 0 12px;
+  overflow: hidden;
+}
+
+.logo-text {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  max-width: 100%;
 }
 
 .logo-icon {

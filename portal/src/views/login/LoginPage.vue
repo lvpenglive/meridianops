@@ -2,8 +2,8 @@
   <div class="login-container">
     <div class="login-card">
       <div class="login-header">
-        <h1 class="title">MeridianOps</h1>
-        <p class="subtitle">一体化运维管理平台</p>
+        <h1 class="title">{{ branding.siteName }}</h1>
+        <p v-if="branding.siteSubtitle" class="subtitle">{{ branding.siteSubtitle }}</p>
       </div>
       <el-form ref="formRef" :model="form" :rules="rules" class="login-form">
         <el-form-item prop="username">
@@ -17,7 +17,7 @@
         </el-form-item>
       </el-form>
       <div class="login-footer">
-        <span>© 2026 MeridianOps. All rights reserved.</span>
+        <span>© {{ new Date().getFullYear() }} {{ branding.siteName }}. All rights reserved.</span>
       </div>
     </div>
   </div>
@@ -27,12 +27,14 @@
 import { ref, reactive } from 'vue'
 import { useRouter, useRoute } from 'vue-router'
 import { useUserStore } from '../../stores/user'
+import { useBrandingStore } from '../../stores/branding'
 import { ElMessage } from 'element-plus'
 import type { FormInstance, FormRules } from 'element-plus'
 
 const router = useRouter()
 const route = useRoute()
 const userStore = useUserStore()
+const branding = useBrandingStore()
 
 const formRef = ref<FormInstance>()
 const loading = ref(false)

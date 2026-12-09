@@ -2,6 +2,7 @@
 //!
 //! - GET  /api/system/settings        查询全部配置（system:read）
 //! - PUT  /api/system/settings        批量更新配置（system:update）
+//! - GET  /api/system/branding        公开：系统显示名/副标题（登录页无需鉴权）
 //! - GET  /api/system/password-policy 查询当前密码策略描述（任意已登录用户）
 //! - GET  /api/system/alert-ingress   查询告警接入配置（system:read）
 //! - PUT  /api/system/alert-ingress   更新告警接入配置（system:update）
@@ -21,14 +22,71 @@ use crate::db;
 use crate::error::AppError;
 use crate::routes::AppState;
 
+const DEFAULT_SITE_NAME: &str = "MeridianOps";
+const DEFAULT_SITE_SUBTITLE: &str = "一体化运维管理平台";
+const SITE_NAME_MAX_CHARS: usize = 64;
+const SITE_SUBTITLE_MAX_CHARS: usize = 128;
+
 pub fn routes() -> Router<Arc<AppState>> {
     Router::new()
         .route("/api/system/settings", get(list_settings).put(update_settings))
+        .route("/api/system/branding", get(get_branding))
         .route("/api/system/password-policy", get(get_password_policy))
         .route(
             "/api/system/alert-ingress",
             get(get_alert_ingress).put(update_alert_ingress),
         )
+}
+
+/// 公开品牌信息：登录页 / 浏览器标题在未登录时也要读到。
+async fn get_branding(
+    State(state): State<Arc<AppState>>,
+) -> Result<Json<serde_json::Value>, AppError> {
+    let name = db::get_setting(&state.db, "site_name")
+        .await
+        .ok()
+        .flatten()
+        .map(|s| s.trim().to_string())
+        .filter(|s| !s.is_empty())
+        .unwrap_or_else(|| DEFAULT_SITE_NAME.to_string());
+    let subtitle = db::get_setting(&state.db, "site_subtitle")
+        .await
+        .ok()
+        .flatten()
+        .map(|s| s.trim().to_string())
+        .unwrap_or_else(|| DEFAULT_SITE_SUBTITLE.to_string());
+    Ok(Json(serde_json::json!({
+        "code": 0,
+        "data": {
+            "siteName": name,
+            "siteSubtitle": subtitle,
+        }
+    })))
+}
+
+fn validate_site_text(key: &str, value: &str) -> Result<String, AppError> {
+    let trimmed = value.trim();
+    let max = match key {
+        "site_name" => SITE_NAME_MAX_CHARS,
+        "site_subtitle" => SITE_SUBTITLE_MAX_CHARS,
+        _ => return Ok(value.to_string()),
+    };
+    let chars = trimmed.chars().count();
+    if key == "site_name" && trimmed.is_empty() {
+        return Err(AppError::bad("系统名称不能为空"));
+    }
+    if chars > max {
+        return Err(AppError::bad(&format!(
+            "{} 最长 {} 个字符",
+            if key == "site_name" {
+                "系统名称"
+            } else {
+                "系统副标题"
+            },
+            max
+        )));
+    }
+    Ok(trimmed.to_string())
 }
 
 /// 查询全部系统配置（仅 system:read）。
@@ -85,6 +143,9 @@ async fn update_settings(
         "aiops_llm_api_key",
         "aiops_llm_api_url",
         "aiops_llm_model",
+        // 门户品牌
+        "site_name",
+        "site_subtitle",
     ];
     let updated_by = auth.0.sub.clone();
     let mut entries: Vec<(String, String, String)> = Vec::new();
@@ -93,8 +154,16 @@ async fn update_settings(
         if !ALLOWED_KEYS.contains(&key.as_str()) {
             return Err(AppError::bad(&format!("不支持的配置项: {}", key)));
         }
-        detail_map.insert(key.clone(), serde_json::Value::String(value.clone()));
-        entries.push((key.clone(), value.clone(), updated_by.clone()));
+        let normalized = if key == "site_name" || key == "site_subtitle" {
+            validate_site_text(key, value)?
+        } else {
+            value.clone()
+        };
+        detail_map.insert(
+            key.clone(),
+            serde_json::Value::String(normalized.clone()),
+        );
+        entries.push((key.clone(), normalized, updated_by.clone()));
     }
 
     db::upsert_settings(&state.db, &entries).await?;
