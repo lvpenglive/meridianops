@@ -191,7 +191,7 @@
               <el-button
                 link
                 type="success"
-                :disabled="row.agentStatus === 'running'"
+                :disabled="row.agentStatus === 'running' || isUnknownAgent(row.agentStatus)"
                 @click="runOne('start', row)"
               >
                 启动
@@ -199,7 +199,7 @@
               <el-button
                 link
                 type="warning"
-                :disabled="row.agentStatus === 'stopped' || row.agentStatus === 'absent'"
+                :disabled="row.agentStatus === 'stopped' || row.agentStatus === 'absent' || isUnknownAgent(row.agentStatus)"
                 @click="runOne('stop', row)"
               >
                 停止
@@ -289,6 +289,10 @@ let pollTimer: number | undefined
 const totalAll = computed(
   () => summary.value.running + summary.value.stopped + summary.value.absent + summary.value.unknown,
 )
+
+function isUnknownAgent(st?: AgentLifecycleStatus | null) {
+  return st !== 'running' && st !== 'stopped' && st !== 'absent'
+}
 
 function statusLabel(st?: AgentLifecycleStatus | null) {
   switch (st) {
