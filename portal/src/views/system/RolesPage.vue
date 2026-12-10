@@ -208,10 +208,12 @@ import { ref, reactive, computed, watch, onMounted } from 'vue'
 import { ElMessage, ElMessageBox, type FormInstance, type FormRules } from 'element-plus'
 import { Plus, EditPen, Setting } from '@element-plus/icons-vue'
 import * as rolesApi from '../../api/roles'
+import { fetchMenuPermissionMap } from '../../api/menus'
 import type { Role, Permission } from '../../api/types'
 import {
   groupByMenu,
   permissionActionLabel,
+  setMenuPermissionOverrides,
   type MenuPermGroup,
 } from '../../utils/permissionDisplay'
 
@@ -239,9 +241,19 @@ async function loadPermissions() {
   }
 }
 
+async function loadMenuPermOverrides() {
+  try {
+    const map = await fetchMenuPermissionMap()
+    setMenuPermissionOverrides(map)
+  } catch {
+    // 分组回退到静态 CODE_MENU / PREFIX_MENU
+  }
+}
+
 onMounted(() => {
   loadRoles()
   loadPermissions()
+  loadMenuPermOverrides()
 })
 
 // ---- 新增/编辑角色 ----

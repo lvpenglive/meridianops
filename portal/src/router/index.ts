@@ -333,6 +333,12 @@ const routes = [
         meta: { title: '字典管理', icon: 'Collection', permission: 'dict:read' }
       },
       {
+        path: 'system/menus',
+        name: 'SystemMenus',
+        component: () => import('../views/system/MenusPage.vue'),
+        meta: { title: '菜单管理', icon: 'Menu', permission: 'menu_mgmt:read' }
+      },
+      {
         path: 'system/license',
         name: 'SystemLicense',
         component: () => import('../views/system/LicensePage.vue'),

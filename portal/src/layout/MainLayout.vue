@@ -179,6 +179,7 @@ import {
   markAllRead as markAllReadApi,
   type NotificationItem,
 } from '../api/notification'
+import { fetchSidebarMenus, type MenuNode as ApiMenuNode } from '../api/menus'
 
 const route = useRoute()
 const router = useRouter()
@@ -447,12 +448,54 @@ const allMenuGroups: MenuGroup[] = [
       { type: 'item', path: '/system/api-tokens', title: 'API 令牌', icon: 'Key', permission: 'api_token:read' },
       { type: 'item', path: '/system/dict', title: '字典管理', icon: 'Collection', permission: 'dict:read' },
       { type: 'item', path: '/system/license', title: '授权管理', icon: 'Key', permission: 'license_mgmt:read' },
+      { type: 'item', path: '/system/menus', title: '菜单管理', icon: 'Menu', permission: 'menu_mgmt:read' },
     ]
   },
 ]
 
+const remoteMenuGroups = ref<MenuGroup[] | null>(null)
+
+function apiNodeToMenuNode(n: ApiMenuNode): MenuNode | null {
+  if (n.nodeType === 'group') {
+    const children = (n.children || [])
+      .map(apiNodeToMenuNode)
+      .filter((c): c is MenuNode => c != null)
+    return {
+      type: 'sub',
+      title: n.title,
+      icon: n.icon || 'Menu',
+      children,
+    }
+  }
+  if (!n.path) return null
+  return {
+    type: 'item',
+    path: n.path,
+    title: n.title,
+    icon: n.icon || 'Document',
+    permission: n.permissionCode || undefined,
+    planned: n.planned || undefined,
+  }
+}
+
+async function loadSidebarMenus() {
+  try {
+    const tree = await fetchSidebarMenus()
+    const groups = tree
+      .map(apiNodeToMenuNode)
+      .filter((g): g is MenuGroup => g != null)
+    if (groups.length) {
+      remoteMenuGroups.value = groups
+    }
+  } catch {
+    // 接口失败时保留写死回退，避免侧栏空白
+    remoteMenuGroups.value = null
+  }
+}
+
 const menuGroups = computed<MenuGroup[]>(() => {
-  return allMenuGroups
+  const source = remoteMenuGroups.value ?? allMenuGroups
+  return source
     .map(filterMenuNode)
     .filter((g): g is MenuGroup => g != null)
 })
@@ -529,6 +572,7 @@ onMounted(async () => {
     } catch {
       // 401 等错误由 request 拦截器统一处理
     }
+    await loadSidebarMenus()
     // 启动会话 idle 计时（从 localStorage 恢复 sessionTimeoutMinutes）
     userStore.startIdleTimer()
     userStore.updateLastActivity()

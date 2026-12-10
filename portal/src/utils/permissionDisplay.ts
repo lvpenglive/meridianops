@@ -2,6 +2,8 @@
  * 权限展示：与侧栏一级 / 二级菜单对齐。
  */
 
+import { ref } from 'vue'
+
 export interface PermMenuNode {
   parent: string
   child: string
@@ -37,6 +39,10 @@ const CODE_MENU: Record<string, PermMenuNode> = {
   'component_status:read': { parent: '后台管理', child: '组件状态' },
   'api_token:read': { parent: '后台管理', child: 'API 令牌' },
   'license_mgmt:read': { parent: '后台管理', child: '授权管理' },
+  'menu_mgmt:read': { parent: '后台管理', child: '菜单管理' },
+  'menu_mgmt:create': { parent: '后台管理', child: '菜单管理' },
+  'menu_mgmt:update': { parent: '后台管理', child: '菜单管理' },
+  'menu_mgmt:delete': { parent: '后台管理', child: '菜单管理' },
 }
 
 const PREFIX_MENU: Record<string, PermMenuNode> = {
@@ -64,6 +70,7 @@ const PREFIX_MENU: Record<string, PermMenuNode> = {
   dept: { parent: '后台管理', child: '部门管理' },
   system: { parent: '后台管理', child: '系统设置' },
   dict: { parent: '后台管理', child: '字典管理' },
+  menu_mgmt: { parent: '后台管理', child: '菜单管理' },
 }
 
 const PARENT_ORDER = ['工作台', '运营分析', '资产管理', '监控告警', '主机监控', '运维流程', '后台管理']
@@ -75,7 +82,7 @@ const CHILD_ORDER = [
   '告警中心', '告警大屏', '通知通道', '通知策略', '告警组维护', '通知发送日志', '日志中心', 'AIOps运维',
   '主机名册', '代理管理', '模板库', '部署配置', '主机监控',
   '作业中心', '运维工具', 'SSH 凭据', '工单系统', '工单统计', '流程模板', '知识库',
-  '用户管理', '角色管理', '部门管理', '系统设置', '组件状态', 'API 令牌', '字典管理', '授权管理',
+  '用户管理', '角色管理', '部门管理', '系统设置', '组件状态', 'API 令牌', '字典管理', '授权管理', '菜单管理',
 ]
 
 const PERM_LABELS: Record<string, string> = {
@@ -159,6 +166,10 @@ const PERM_LABELS: Record<string, string> = {
   'component_status:read': '查看组件状态',
   'api_token:read': '查看 API 令牌',
   'license_mgmt:read': '查看授权管理',
+  'menu_mgmt:read': '查看菜单管理',
+  'menu_mgmt:create': '创建菜单',
+  'menu_mgmt:update': '编辑菜单',
+  'menu_mgmt:delete': '删除菜单',
 }
 
 /** 二级菜单下的动作文案（不再重复菜单名） */
@@ -243,6 +254,10 @@ const PERM_ACTION_LABELS: Record<string, string> = {
   'component_status:read': '查看',
   'api_token:read': '查看',
   'license_mgmt:read': '查看',
+  'menu_mgmt:read': '查看',
+  'menu_mgmt:create': '创建',
+  'menu_mgmt:update': '编辑',
+  'menu_mgmt:delete': '删除',
 }
 
 export function permissionPrefix(code: string): string {
@@ -250,7 +265,15 @@ export function permissionPrefix(code: string): string {
   return i === -1 ? code : code.slice(0, i)
 }
 
+/** 运行时覆盖：来自菜单表的 permission_code → 一级/二级 */
+const MENU_OVERRIDES = ref<Record<string, PermMenuNode>>({})
+
+export function setMenuPermissionOverrides(map: Record<string, PermMenuNode>) {
+  MENU_OVERRIDES.value = map || {}
+}
+
 export function resolvePermissionMenu(code: string, fallbackModule?: string): PermMenuNode {
+  if (MENU_OVERRIDES.value[code]) return MENU_OVERRIDES.value[code]
   if (CODE_MENU[code]) return CODE_MENU[code]
   const prefix = permissionPrefix(code)
   return PREFIX_MENU[prefix]
