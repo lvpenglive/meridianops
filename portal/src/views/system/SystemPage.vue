@@ -1,12 +1,48 @@
 <template>
   <div class="system-page" v-loading="loading">
     <el-row :gutter="16">
-      <!-- 左侧：安全策略配置 -->
+      <!-- 左侧：品牌 + 安全策略 -->
       <el-col :span="16">
+        <el-card shadow="never" class="settings-card" style="margin-bottom: 16px">
+          <template #header>
+            <div class="card-header">
+              <span class="header-title">品牌展示</span>
+              <el-tag v-if="!canUpdate" type="info" size="small">只读模式</el-tag>
+            </div>
+          </template>
+          <el-form label-width="140px" class="settings-form">
+            <el-form-item label="系统名称">
+              <el-input
+                v-model="form.site_name"
+                maxlength="64"
+                show-word-limit
+                placeholder="如 MeridianOps"
+                :disabled="!canUpdate"
+                style="max-width: 360px"
+              />
+              <span class="form-hint">侧栏 Logo、登录页标题、浏览器标题</span>
+            </el-form-item>
+            <el-form-item label="副标题">
+              <el-input
+                v-model="form.site_subtitle"
+                maxlength="128"
+                show-word-limit
+                placeholder="如 一体化运维管理平台"
+                :disabled="!canUpdate"
+                style="max-width: 360px"
+              />
+              <span class="form-hint">登录页副标题；可留空</span>
+            </el-form-item>
+          </el-form>
+          <div class="settings-actions" v-if="canUpdate">
+            <el-button type="primary" :loading="saving" @click="handleSave">保存品牌与策略</el-button>
+          </div>
+        </el-card>
+
         <el-card shadow="never" class="settings-card">
           <template #header>
             <div class="card-header">
-              <span class="header-title">🔐 安全策略</span>
+              <span class="header-title">安全策略</span>
               <el-tag v-if="!canUpdate" type="info" size="small">只读模式</el-tag>
             </div>
           </template>
@@ -148,7 +184,8 @@
         <el-card shadow="never" class="info-card" style="margin-top: 16px">
           <template #header><span class="header-title">📊 系统信息</span></template>
           <el-descriptions :column="1" size="small" border>
-            <el-descriptions-item label="版本">MeridianOps v0.1.0</el-descriptions-item>
+            <el-descriptions-item label="系统名称">{{ form.site_name || branding.siteName }}</el-descriptions-item>
+            <el-descriptions-item label="版本">v0.1.0</el-descriptions-item>
             <el-descriptions-item label="前端框架">Vue 3 + Vite</el-descriptions-item>
             <el-descriptions-item label="网关框架">Rust + Axum</el-descriptions-item>
             <el-descriptions-item label="数据库">MySQL</el-descriptions-item>
@@ -186,11 +223,13 @@ import { ref, reactive, computed, onMounted } from 'vue'
 import { useRouter } from 'vue-router'
 import { ElMessage } from 'element-plus'
 import { useUserStore } from '../../stores/user'
+import { useBrandingStore } from '../../stores/branding'
 import { listSettings, updateSettings } from '../../api/system'
 import type { SystemSetting } from '../../api/types'
 
 const router = useRouter()
 const userStore = useUserStore()
+const branding = useBrandingStore()
 const canUpdate = computed(() => userStore.hasPermission('system:update'))
 
 const loading = ref(false)
@@ -199,6 +238,8 @@ const lastUpdated = ref<SystemSetting | null>(null)
 
 // 表单：布尔项用 v-model 绑定 boolean，提交时转字符串
 const form = reactive({
+  site_name: 'MeridianOps',
+  site_subtitle: '一体化运维管理平台',
   password_min_length: 8,
   password_require_uppercase: true,
   password_require_lowercase: true,
@@ -217,6 +258,8 @@ const form = reactive({
 
 // 配置项元数据：key → 类型，用于把后端字符串还原为表单值
 const SETTING_KEYS: { key: keyof typeof form; type: 'number' | 'bool' | 'string' }[] = [
+  { key: 'site_name', type: 'string' },
+  { key: 'site_subtitle', type: 'string' },
   { key: 'password_min_length', type: 'number' },
   { key: 'password_require_uppercase', type: 'bool' },
   { key: 'password_require_lowercase', type: 'bool' },
@@ -266,13 +309,20 @@ function applySettings(settings: SystemSetting[]) {
 async function handleSave() {
   saving.value = true
   try {
-    // 把表单值序列化为字符串 map
+    if (!form.site_name.trim()) {
+      ElMessage.warning('系统名称不能为空')
+      saving.value = false
+      return
+    }
     const payload: Record<string, string> = {}
     for (const meta of SETTING_KEYS) {
       const v = form[meta.key]
-      payload[meta.key] = meta.type === 'number' ? String(v) : v ? 'true' : 'false'
+      if (meta.type === 'number') payload[meta.key] = String(v)
+      else if (meta.type === 'bool') payload[meta.key] = v ? 'true' : 'false'
+      else payload[meta.key] = String(v ?? '')
     }
     await updateSettings(payload)
+    branding.applyLocal(form.site_name, form.site_subtitle)
     ElMessage.success('配置已保存')
     await loadSettings()
   } catch {

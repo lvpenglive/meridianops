@@ -14,6 +14,7 @@ mod dashboard_routes;
 mod db;
 mod dept_routes;
 mod dict_routes;
+mod menu_routes;
 mod error;
 mod knowledge_routes;
 mod license_crypto;

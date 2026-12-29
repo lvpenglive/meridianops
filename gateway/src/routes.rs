@@ -44,6 +44,7 @@ pub fn create_router(state: Arc<AppState>) -> Router {
         .merge(crate::token_routes::routes())
         .merge(crate::knowledge_routes::routes())
         .merge(crate::dict_routes::routes())
+        .merge(crate::menu_routes::routes())
         .merge(crate::license_routes::routes())
         .merge(crate::job_routes::routes())
         .merge(crate::credential_routes::routes())

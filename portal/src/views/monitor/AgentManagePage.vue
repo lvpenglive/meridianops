@@ -104,8 +104,8 @@
         </el-button>
         <template #dropdown>
           <el-dropdown-menu>
-            <el-dropdown-item command="start">启动</el-dropdown-item>
-            <el-dropdown-item command="stop">停止</el-dropdown-item>
+            <el-dropdown-item command="start" :disabled="selectedHasUnknown">启动</el-dropdown-item>
+            <el-dropdown-item command="stop" :disabled="selectedHasUnknown">停止</el-dropdown-item>
             <el-dropdown-item command="restart">重启</el-dropdown-item>
           </el-dropdown-menu>
         </template>
@@ -191,7 +191,7 @@
               <el-button
                 link
                 type="success"
-                :disabled="row.agentStatus === 'running'"
+                :disabled="row.agentStatus === 'running' || isUnknownAgent(row.agentStatus)"
                 @click="runOne('start', row)"
               >
                 启动
@@ -199,7 +199,7 @@
               <el-button
                 link
                 type="warning"
-                :disabled="row.agentStatus === 'stopped' || row.agentStatus === 'absent'"
+                :disabled="row.agentStatus === 'stopped' || row.agentStatus === 'absent' || isUnknownAgent(row.agentStatus)"
                 @click="runOne('stop', row)"
               >
                 停止
@@ -288,6 +288,14 @@ let pollTimer: number | undefined
 
 const totalAll = computed(
   () => summary.value.running + summary.value.stopped + summary.value.absent + summary.value.unknown,
+)
+
+function isUnknownAgent(st?: AgentLifecycleStatus | null) {
+  return st !== 'running' && st !== 'stopped' && st !== 'absent'
+}
+
+const selectedHasUnknown = computed(() =>
+  selectedHosts.value.some((h) => isUnknownAgent(h.agentStatus)),
 )
 
 function statusLabel(st?: AgentLifecycleStatus | null) {
@@ -468,6 +476,10 @@ async function onAgentCommand(cmd: string) {
   if (cmd !== 'start' && cmd !== 'stop' && cmd !== 'restart') return
   const targets = resolveTargets(selectedHosts.value)
   if (!targets) return
+  if ((cmd === 'start' || cmd === 'stop') && targets.some((h) => isUnknownAgent(h.agentStatus))) {
+    ElMessage.warning('所选主机中含状态未知的主机，不能批量启动或停止')
+    return
+  }
   await submitTask(cmd, targets.map((h) => h.hostId))
 }
 
