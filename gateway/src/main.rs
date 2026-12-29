@@ -26,6 +26,7 @@ mod monitor_agent_pkg;
 mod monitor_designer;
 mod monitor_routes;
 mod monitor_scheme;
+mod monitor_sla;
 mod ops_tool_routes;
 mod report_routes;
 mod role_routes;
@@ -153,6 +154,9 @@ async fn main() -> anyhow::Result<()> {
     // 3.4 启动日志告警联动后台任务（Phase 5，默认关闭，需在 [logs.alerting] 显式开启）
     tokio::spawn(log_alert_scheduler::start_scheduler(state.clone()));
 
+    // 3.5 启动主机可用性 SLA 采样（A: Agent 通断 / B: 未恢复问题）
+    tokio::spawn(monitor_sla::start_scheduler(state.clone()));
+
     // 4. 启动 + graceful shutdown
     let listener = tokio::net::TcpListener::bind(&bind).await?;
     axum::serve(
@@ -233,6 +237,14 @@ async fn run_migrations_ignore_checksum(pool: &sqlx::MySqlPool) -> anyhow::Resul
         .ok();
     }
 
+    // 空库第一次启动时 sqlx 的 apply 不会自己建记录表。
+    {
+        let mut conn = pool.acquire().await?;
+        conn.ensure_migrations_table()
+            .await
+            .map_err(|e| anyhow::anyhow!("create _sqlx_migrations failed: {e}"))?;
+    }
+
     // 清理 _sqlx_migrations 中历史遗留的失败记录（success=0），避免重复 apply 时主键冲突
     sqlx::query("DELETE FROM _sqlx_migrations WHERE success = 0")
         .execute(pool)
@@ -240,7 +252,7 @@ async fn run_migrations_ignore_checksum(pool: &sqlx::MySqlPool) -> anyhow::Resul
         .ok();
 
     // 获取所有已成功 applied 的 version
-    let applied: BTreeSet<i64> = sqlx::query_scalar::<_, i64>(
+    let mut applied: BTreeSet<i64> = sqlx::query_scalar::<_, i64>(
         "SELECT version FROM _sqlx_migrations WHERE success = 1",
     )
     .fetch_all(pool)
@@ -248,6 +260,25 @@ async fn run_migrations_ignore_checksum(pool: &sqlx::MySqlPool) -> anyhow::Resul
     .unwrap_or_default()
     .into_iter()
     .collect();
+
+    // 8 个历史文件名少一位数字（13 位 vs 14 位）。sqlx 按整数 version 排序，
+    // 空库会先跑工单再建 users。已更名为 14 位；已 applied 的旧 version 视为对应新 version 已执行，
+    // 避免 create_tickets_workflows 里的 DROP TABLE 再跑一遍清掉工单。
+    const LEGACY_13_TO_14: &[(i64, i64)] = &[
+        (2026082000032, 20260820000032),
+        (2026082100033, 20260821000033),
+        (2026082100034, 20260821000034),
+        (2026082200035, 20260822000035),
+        (2026082200036, 20260822000036),
+        (2026082300037, 20260823000037),
+        (2026082300038, 20260823000038),
+        (2026082300039, 20260823000039),
+    ];
+    for (old, new) in LEGACY_13_TO_14 {
+        if applied.contains(old) {
+            applied.insert(*new);
+        }
+    }
 
     let migrator = sqlx::migrate!("./migrations");
     let mut applied_new = 0usize;

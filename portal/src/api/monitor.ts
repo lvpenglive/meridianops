@@ -355,6 +355,86 @@ export function getTask(id: string): Promise<MonitorTask> {
   return request.get(`/monitor/tasks/${id}`)
 }
 
+/** SLA 采样参数（来自 Gateway toml [monitor_sla]） */
+export interface SlaMeta {
+  enabled: boolean
+  intervalSecs: number
+  /** B 口径降级判定的 Zabbix 严重度下限（0~5） */
+  degradedMinSeverity: number
+  localOffsetHours: number
+}
+
+export interface SlaQuery {
+  from?: string
+  to?: string
+  instanceCode?: string
+  hostname?: string
+  page?: number
+  pageSize?: number
+}
+
+/** 单主机单日聚合行 */
+export interface SlaDailyItem {
+  instanceCode: string
+  hostId: string
+  hostname: string
+  statDate: string
+  totalSeconds: number
+  upSeconds: number
+  downSeconds: number
+  degradedSeconds: number
+  /** A 口径可用率（百分比），无采样数据时 null */
+  uptimeRatio: number | null
+  /** B 口径业务可用率（百分比） */
+  bizUptimeRatio: number | null
+  downEvents: number
+  degradedEvents: number
+}
+
+export interface SlaSummaryItem {
+  instanceCode: string
+  hostId: string
+  hostname: string
+  days: number
+  firstDate: string
+  lastDate: string
+  totalSeconds: number
+  upSeconds: number
+  downSeconds: number
+  degradedSeconds: number
+  uptimeRatio: number | null
+  bizUptimeRatio: number | null
+  downEvents: number
+  degradedEvents: number
+}
+
+export interface SlaDailyResult {
+  items: SlaDailyItem[]
+  total: number
+  page: number
+  pageSize: number
+  from: string
+  to: string
+  meta: SlaMeta
+}
+
+export interface SlaSummaryResult {
+  items: SlaSummaryItem[]
+  from: string
+  to: string
+  meta: SlaMeta
+}
+
+/** 可用性按日明细（分页） */
+export function slaDaily(params: SlaQuery): Promise<SlaDailyResult> {
+  return request.get('/monitor/sla/daily', { params })
+}
+
+/** 可用性按主机汇总（区间内） */
+export function slaSummary(params: SlaQuery): Promise<SlaSummaryResult> {
+  return request.get('/monitor/sla/summary', { params })
+}
+
 export function listTemplateGroups(code: string): Promise<MonitorGroupRef[]> {
   return request.get(`/monitor/instances/${code}/template-groups`)
 }
@@ -475,6 +555,41 @@ export function registerMonitorHost(
   data: CreateMonitorHostInput | { ciId: string; groupIds: string[]; templateIds?: string[] },
 ): Promise<{ hostId: string; created: boolean; ip?: string }> {
   return request.post(`/monitor/instances/${code}/hosts`, data)
+}
+
+/** 该实例已纳管的配置项 ID（批量纳管弹窗用于标记「已纳管」） */
+export function listLinkedCiIds(code: string): Promise<string[]> {
+  return request.get(`/monitor/instances/${code}/linked-ci-ids`)
+}
+
+/** 批量纳管跳过的配置项（已纳管 / 无 IP / 无数据权限） */
+export interface MassAddHostIssue {
+  ciId: string
+  name: string
+  reason: string
+}
+
+export interface MassAddHostsResult {
+  created: number
+  hosts: Array<{ ciId: string; name: string; hostId: string; hostname: string; ip: string }>
+  skipped: MassAddHostIssue[]
+  failed: MassAddHostIssue[]
+}
+
+/** 从 CMDB 勾选多台配置项，统一套主机组/模板一次注册（已纳管自动跳过） */
+export function massAddHosts(
+  code: string,
+  data: {
+    ciIds: string[]
+    groupIds: string[]
+    templateIds?: string[]
+    /** 逐台指定的主机名/可见名/IP；主机名未提供则按配置项 hostname 属性推导，可见名留空则与主机名相同 */
+    hosts?: Array<{ ciId: string; hostname: string; displayName?: string; ip?: string }>
+    /** 整批共用的接口配置；缺省按 Agent 接口（10050）创建 */
+    iface?: { ifaceType: number; port?: string; snmpVersion?: number; community?: string }
+  },
+): Promise<MassAddHostsResult> {
+  return request.post(`/monitor/instances/${code}/hosts/massadd`, data, { timeout: 300000 })
 }
 
 export interface MonitorHostDetail {

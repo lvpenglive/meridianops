@@ -14,11 +14,20 @@
           安装 Agent
         </el-button>
         <el-button v-permission="'monitor:operate'" type="success" @click="openCreateHost">添加主机</el-button>
+        <el-button v-permission="'monitor:operate'" @click="openMassAdd">批量纳管</el-button>
         <el-button :loading="govLoading" @click="loadGovernance">健康检查</el-button>
         <el-button :loading="syncing" @click="doSync">
           {{ selectedIds.length ? `关联资源（${selectedIds.length}）` : '关联资源' }}
         </el-button>
         <el-button :icon="Refresh" @click="loadHosts">刷新名册</el-button>
+        <el-button
+          v-permission="'monitor:read'"
+          :icon="Download"
+          :loading="exporting"
+          @click="exportHosts"
+        >
+          导出
+        </el-button>
       </div>
     </div>
 
@@ -662,6 +671,165 @@
     </el-dialog>
 
     <el-dialog
+      v-model="massAddVisible"
+      title="批量纳管主机"
+      width="880px"
+      top="6vh"
+      destroy-on-close
+    >
+      <el-form label-width="90px">
+        <el-form-item label="配置项" required>
+          <div class="mass-ci-picker">
+            <el-input
+              v-model="massAddKeyword"
+              placeholder="搜索配置项名称"
+              clearable
+              @keyup.enter="loadMassAddCi"
+              @clear="loadMassAddCi"
+            >
+              <template #append>
+                <el-button @click="loadMassAddCi">搜索</el-button>
+              </template>
+            </el-input>
+            <el-table
+              :data="massAddCiRows"
+              size="small"
+              max-height="260"
+              row-key="id"
+              @selection-change="onMassAddSelection"
+            >
+              <el-table-column
+                type="selection"
+                width="42"
+                reserve-selection
+                :selectable="canMassAddSelect"
+              />
+              <el-table-column prop="name" label="名称" min-width="180" show-overflow-tooltip />
+              <el-table-column label="IP" width="150">
+                <template #default="{ row }">
+                  <span v-if="ciIp(row)">{{ ciIp(row) }}</span>
+                  <span v-else class="muted-text">缺 IP</span>
+                </template>
+              </el-table-column>
+              <el-table-column label="纳管" width="92">
+                <template #default="{ row }">
+                  <el-tag v-if="isCiLinked(row)" type="info" size="small">已纳管</el-tag>
+                  <el-tag v-else type="success" size="small" effect="plain">未纳管</el-tag>
+                </template>
+              </el-table-column>
+            </el-table>
+            <el-table
+              v-if="massAddSelected.length"
+              :data="massAddSelected"
+              size="small"
+              max-height="200"
+              class="mass-name-table"
+            >
+              <el-table-column prop="name" label="配置项" min-width="140" show-overflow-tooltip />
+              <el-table-column label="IP（可改）" width="150">
+                <template #default="{ row }">
+                  <el-input v-model="massAddIps[row.id]" size="small" placeholder="必填" />
+                </template>
+              </el-table-column>
+              <el-table-column label="主机名（技术名，可改）" min-width="200">
+                <template #default="{ row }">
+                  <el-input v-model="massAddNames[row.id]" size="small" placeholder="必填" />
+                </template>
+              </el-table-column>
+              <el-table-column label="可见名（可改，可留空）" min-width="170">
+                <template #default="{ row }">
+                  <el-input
+                    v-model="massAddDisplayNames[row.id]"
+                    size="small"
+                    placeholder="留空则与主机名相同"
+                  />
+                </template>
+              </el-table-column>
+            </el-table>
+            <div class="field-hint">
+              已勾选 {{ massAddCiIds.length }} 台；已纳管或缺 IP 的不可勾选。监控方式与端口整批共用，主机名默认
+              IP_配置项hostname，可见名默认留空，主机名/可见名/IP 都可逐台修改。
+            </div>
+          </div>
+        </el-form-item>
+        <el-form-item label="监控方式">
+          <div class="iface-row">
+            <el-select
+              v-model="massAddIfaceMode"
+              style="width: 160px"
+              @change="onMassAddIfaceModeChange"
+            >
+              <el-option label="Agent（装 Agent）" value="agent" />
+              <el-option label="ICMP（仅 ping）" value="icmp" />
+              <el-option label="SNMP" value="snmp" />
+              <el-option label="IPMI" value="ipmi" />
+            </el-select>
+            <span class="iface-label">端口</span>
+            <el-input v-model="massAddPort" style="width: 110px" placeholder="端口" />
+            <template v-if="massAddIfaceMode === 'snmp'">
+              <span class="iface-label">版本</span>
+              <el-select v-model="massAddSnmpVersion" style="width: 90px">
+                <el-option label="v2c" :value="2" />
+                <el-option label="v1" :value="1" />
+              </el-select>
+              <span class="iface-label">Community</span>
+              <el-input v-model="massAddCommunity" style="width: 170px" />
+            </template>
+          </div>
+        </el-form-item>
+        <el-form-item label="主机组" required>
+          <el-select v-model="massAddGroupIds" multiple filterable style="width: 100%">
+            <el-option
+              v-for="item in schemeGroups"
+              :key="item.groupId"
+              :label="item.name"
+              :value="item.groupId"
+            />
+          </el-select>
+        </el-form-item>
+        <el-form-item label="模板">
+          <el-select v-model="massAddTemplateIds" multiple filterable style="width: 100%">
+            <el-option
+              v-for="item in schemeTemplates"
+              :key="item.templateId"
+              :label="item.name"
+              :value="item.templateId"
+            />
+          </el-select>
+        </el-form-item>
+      </el-form>
+      <template #footer>
+        <el-button @click="massAddVisible = false">取消</el-button>
+        <el-button
+          type="primary"
+          :loading="massAdding"
+          :disabled="!massAddCiIds.length || !massAddGroupIds.length"
+          @click="submitMassAdd"
+        >
+          纳管 {{ massAddCiIds.length }} 台
+        </el-button>
+      </template>
+    </el-dialog>
+
+    <el-dialog v-model="massAddResultVisible" title="批量纳管结果" width="720px">
+      <el-alert
+        :title="`新增 ${massAddResult?.created ?? 0} 台主机`"
+        :type="massAddIssues.length ? 'warning' : 'success'"
+        show-icon
+        :closable="false"
+      />
+      <el-table v-if="massAddIssues.length" :data="massAddIssues" size="small" max-height="320" class="mass-result-table">
+        <el-table-column prop="kind" label="类型" width="80" />
+        <el-table-column prop="name" label="配置项" min-width="160" show-overflow-tooltip />
+        <el-table-column prop="reason" label="原因" min-width="200" show-overflow-tooltip />
+      </el-table>
+      <div v-else class="field-hint">全部纳管成功。</div>
+      <template #footer>
+        <el-button type="primary" @click="massAddResultVisible = false">知道了</el-button>
+      </template>
+    </el-dialog>
+
+    <el-dialog
       v-model="createVisible"
       :title="editingHostId ? '编辑主机' : '添加主机'"
       width="920px"
@@ -1056,7 +1224,7 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, reactive, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import { ArrowDown, Monitor, Refresh } from '@element-plus/icons-vue'
+import { ArrowDown, Download, Monitor, Refresh } from '@element-plus/icons-vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { useUserStore } from '../../stores/user'
 import { getCiInstance, listCiInstances } from '../../api/cmdb'
@@ -1083,6 +1251,8 @@ import {
   deleteMonitorHosts,
   getMonitorHost,
   registerMonitorHost,
+  massAddHosts,
+  listLinkedCiIds,
   updateMonitorHost,
   saveHostMacros,
   syncHosts,
@@ -1108,9 +1278,12 @@ import {
   type MonitorTemplate,
   type MonitorTemplateRef,
   type UpdateMonitorHostInput,
+  type MassAddHostsResult,
 } from '../../api/monitor'
+import type { CiInstance } from '../../api/types'
 import HostAvailabilityCell from './HostAvailabilityCell.vue'
 import { openZabbixHost, type ZabbixHostDeepLinkKind } from '../../utils/zabbixFrontend'
+import { exportToExcel } from '../../utils/export'
 
 const router = useRouter()
 const route = useRoute()
@@ -1513,6 +1686,70 @@ async function loadHosts(keepSelection?: boolean) {
   }
 }
 
+/** 导出当前筛选条件下的全部主机（不受分页限制）。 */
+const exporting = ref(false)
+/** 后端单页最多返回 100 台，导出必须翻页拉全量 */
+const EXPORT_PAGE_SIZE = 100
+const EXPORT_MAX_PAGES = 200
+
+async function fetchAllHostsForExport(): Promise<MonitorHost[]> {
+  const all: MonitorHost[] = []
+  for (let page = 1; page <= EXPORT_MAX_PAGES; page++) {
+    const roster = await listHosts(instanceCode.value, {
+      search: search.value.trim(),
+      page,
+      pageSize: EXPORT_PAGE_SIZE,
+      groupId: groupId.value,
+      ...rosterFilter(),
+    })
+    all.push(...roster.items)
+    if (!roster.items.length) break
+    const matched = roster.matched ?? roster.total ?? 0
+    if (all.length >= matched) break
+  }
+  return all
+}
+
+async function exportHosts() {
+  if (!instanceCode.value) {
+    ElMessage.warning('请先选择监控实例')
+    return
+  }
+  exporting.value = true
+  try {
+    const items = await fetchAllHostsForExport()
+    if (!items.length) {
+      ElMessage.warning('当前筛选条件下没有主机可导出')
+      return
+    }
+    const statusText = (s?: string) => (s === '0' ? '启用' : s === '1' ? '禁用' : '未知')
+    const availText = (v?: boolean | null) => (v === true ? '可用' : v === false ? '不可用' : '未知')
+    const channelText = (c?: string | null) =>
+      c === 'proxy' ? 'Proxy' : c === 'proxyGroup' ? 'Proxy 组' : '直连'
+    const rows = items.map((h) => ({
+      主机名: h.hostname,
+      显示名: h.displayName,
+      IP: (h.ips && h.ips.length ? h.ips : [h.ip]).filter(Boolean).join('、'),
+      端口: h.port ?? '',
+      状态: statusText(h.status),
+      Agent可用性: availText(h.agentAvailable),
+      接口可用性: availText(h.interfaceAvailable),
+      Agent版本: h.agentVersion ?? '',
+      主机组: (h.groups ?? []).map((g) => g.name).join('、'),
+      监控通道: channelText(h.channel),
+      CMDB: h.cmdbLinked ? '已关联' : '未关联',
+      安装目录: h.installPath ?? '',
+    }))
+    const stamp = new Date().toISOString().slice(0, 10)
+    await exportToExcel(rows, `主机名册-${instanceCode.value}-${stamp}`)
+    ElMessage.success(`已导出 ${rows.length} 台主机`)
+  } catch (e) {
+    ElMessage.error('导出失败：' + (e instanceof Error ? e.message : String(e)))
+  } finally {
+    exporting.value = false
+  }
+}
+
 async function loadSchemeCatalog() {
   if (!instanceCode.value) return
   const [groups, templates] = await Promise.all([
@@ -1859,6 +2096,202 @@ async function loadCreateProxies() {
     createProxyGroups.value = []
   } finally {
     createProxyLoading.value = false
+  }
+}
+
+// ---- 批量纳管（从 CMDB 勾选） ----
+const massAddVisible = ref(false)
+const massAdding = ref(false)
+const massAddKeyword = ref('')
+const massAddCiRows = ref<CiInstance[]>([])
+const massAddSelected = ref<CiInstance[]>([])
+const massAddCiIds = computed(() => massAddSelected.value.map((row) => row.id))
+/** 逐台指定的主机名（技术名），key = ciId */
+const massAddNames = ref<Record<string, string>>({})
+/** 逐台指定的可见名，默认留空（Zabbix 里与主机名相同） */
+const massAddDisplayNames = ref<Record<string, string>>({})
+/** 逐台可改的接口 IP，默认取配置项 IP */
+const massAddIps = ref<Record<string, string>>({})
+/** 整批共用的接口：agent/icmp 走 type=1，snmp=2，ipmi=3 */
+const massAddIfaceMode = ref<'agent' | 'icmp' | 'snmp' | 'ipmi'>('agent')
+const massAddPort = ref('10050')
+const massAddSnmpVersion = ref(2)
+const massAddCommunity = ref('{$SNMP_COMMUNITY}')
+const massAddGroupIds = ref<string[]>([])
+const massAddTemplateIds = ref<string[]>([])
+const massAddResult = ref<MassAddHostsResult | null>(null)
+const massAddResultVisible = ref(false)
+const massAddLinkedCiIds = ref<string[]>([])
+
+const massAddIssues = computed(() => {
+  const r = massAddResult.value
+  if (!r) return [] as Array<{ kind: string; name: string; reason: string }>
+  return [
+    ...r.skipped.map((x) => ({ kind: '跳过', name: x.name || x.ciId, reason: x.reason })),
+    ...r.failed.map((x) => ({ kind: '失败', name: x.name || x.ciId, reason: x.reason })),
+  ]
+})
+
+function ciIp(ci: CiInstance): string {
+  const attrs = ci.attributes || {}
+  return String(attrs.ip || attrs.mgmt_ip || '')
+}
+
+/** 该配置项是否已在本实例纳管 */
+function isCiLinked(ci: CiInstance): boolean {
+  return massAddLinkedCiIds.value.includes(ci.id)
+}
+
+/** 已纳管 / 缺 IP 的配置项不允许勾选，避免白勾 */
+function canMassAddSelect(ci: CiInstance): boolean {
+  return !isCiLinked(ci) && !!ciIp(ci)
+}
+
+async function loadMassAddLinkedCi() {
+  if (!instanceCode.value) {
+    massAddLinkedCiIds.value = []
+    return
+  }
+  try {
+    massAddLinkedCiIds.value = await listLinkedCiIds(instanceCode.value)
+  } catch {
+    massAddLinkedCiIds.value = []
+  }
+}
+
+async function loadMassAddCi() {
+  try {
+    const page = await listCiInstances({
+      keyword: massAddKeyword.value.trim() || undefined,
+      page: 1,
+      pageSize: 200,
+    })
+    massAddCiRows.value = page.items
+  } catch {
+    massAddCiRows.value = []
+  }
+}
+
+async function openMassAdd() {
+  if (!instanceCode.value) {
+    ElMessage.warning('请先选择 Zabbix 实例')
+    return
+  }
+  massAddVisible.value = true
+  massAddKeyword.value = ''
+  massAddSelected.value = []
+  massAddNames.value = {}
+  massAddDisplayNames.value = {}
+  massAddIps.value = {}
+  massAddIfaceMode.value = 'agent'
+  massAddPort.value = '10050'
+  massAddSnmpVersion.value = 2
+  massAddCommunity.value = '{$SNMP_COMMUNITY}'
+  massAddTemplateIds.value = []
+  massAddLinkedCiIds.value = []
+  massAddGroupIds.value = groupId.value ? [groupId.value] : []
+  if (!schemeGroups.value.length || !schemeTemplates.value.length) {
+    await loadSchemeCatalog()
+  }
+  await Promise.all([loadMassAddCi(), loadMassAddLinkedCi()])
+}
+
+function onMassAddSelection(rows: CiInstance[]) {
+  massAddSelected.value = rows
+  const names: Record<string, string> = {}
+  for (const row of rows) {
+    names[row.id] = massAddNames.value[row.id] ?? defaultHostname(row)
+  }
+  massAddNames.value = names
+  const displays: Record<string, string> = {}
+  const ips: Record<string, string> = {}
+  for (const row of rows) {
+    displays[row.id] = massAddDisplayNames.value[row.id] ?? ''
+    ips[row.id] = massAddIps.value[row.id] ?? ciIp(row)
+  }
+  massAddDisplayNames.value = displays
+  massAddIps.value = ips
+}
+
+/** 主机名默认值：IP_配置项hostname（缺 hostname 用配置项名称），与单台添加的命名惯例一致 */
+function defaultHostname(ci: CiInstance): string {
+  const attrs = ci.attributes || {}
+  const short = String(attrs.hostname || ci.name || '')
+  const ip = ciIp(ci)
+  if (ip && short) return `${ip}_${short}`
+  return ip || short
+}
+
+/** 监控方式 → 接口类型与默认端口（ICMP 与 Agent 同为 type=1，只是不装 Agent） */
+const MASS_ADD_IFACE: Record<string, { ifaceType: number; port: string }> = {
+  agent: { ifaceType: 1, port: '10050' },
+  icmp: { ifaceType: 1, port: '31050' },
+  snmp: { ifaceType: 2, port: '161' },
+  ipmi: { ifaceType: 3, port: '623' },
+}
+
+function onMassAddIfaceModeChange() {
+  massAddPort.value = MASS_ADD_IFACE[massAddIfaceMode.value].port
+}
+
+async function submitMassAdd() {
+  if (!instanceCode.value) return
+  if (!massAddCiIds.value.length) {
+    ElMessage.warning('请勾选配置项')
+    return
+  }
+  if (!massAddGroupIds.value.length) {
+    ElMessage.warning('请选择主机组')
+    return
+  }
+  massAdding.value = true
+  try {
+    const names = massAddSelected.value.map((row) => (massAddNames.value[row.id] || '').trim())
+    if (names.some((n) => !n)) {
+      ElMessage.warning('请填写所有主机名')
+      return
+    }
+    const dup = names.find((n, i) => names.indexOf(n) !== i)
+    if (dup) {
+      ElMessage.warning(`本批次主机名重复：${dup}`)
+      return
+    }
+    const iface = MASS_ADD_IFACE[massAddIfaceMode.value]
+    const port = massAddPort.value.trim()
+    if (!port || !/^\d{1,5}$/.test(port)) {
+      ElMessage.warning('请填写正确的接口端口')
+      return
+    }
+    const ips = massAddSelected.value.map((row) => (massAddIps.value[row.id] || '').trim())
+    if (ips.some((v) => !v)) {
+      ElMessage.warning('请填写所有接口 IP')
+      return
+    }
+    const res = await massAddHosts(instanceCode.value, {
+      ciIds: [...massAddCiIds.value],
+      groupIds: [...massAddGroupIds.value],
+      templateIds: [...massAddTemplateIds.value],
+      iface: {
+        ifaceType: iface.ifaceType,
+        port,
+        snmpVersion: massAddSnmpVersion.value,
+        community: massAddCommunity.value.trim(),
+      },
+      hosts: massAddSelected.value.map((row, i) => ({
+        ciId: row.id,
+        hostname: names[i],
+        displayName: (massAddDisplayNames.value[row.id] || '').trim(),
+        ip: ips[i],
+      })),
+    })
+    massAddResult.value = res
+    massAddVisible.value = false
+    massAddResultVisible.value = true
+    if (res.created > 0) await loadHosts()
+  } catch (e) {
+    ElMessage.error('批量纳管失败：' + (e instanceof Error ? e.message : String(e)))
+  } finally {
+    massAdding.value = false
   }
 }
 
@@ -2458,6 +2891,31 @@ async function refreshTask(id: string) {
   color: var(--el-text-color-secondary);
   font-size: 12px;
   line-height: 1.4;
+}
+.mass-ci-picker {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  width: 100%;
+}
+.mass-result-table {
+  margin-top: 12px;
+}
+.muted-text {
+  color: var(--el-text-color-placeholder);
+}
+.mass-name-table {
+  margin-top: 4px;
+}
+.iface-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.iface-label {
+  font-size: 12px;
+  color: var(--el-text-color-secondary);
 }
 .create-toolbar {
   margin-bottom: 10px;

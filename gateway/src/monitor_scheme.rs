@@ -1,7 +1,7 @@
 //! 第 1 期改方案：主机组、模板组、套用模板、主机宏、登记主机、确认问题。
 //! Zabbix 调用仍在 zabbix-ctl。这里只做权限、配置项范围和审计。
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
 use axum::extract::{Path, Query, State};
@@ -54,8 +54,16 @@ pub fn routes() -> Router<Arc<AppState>> {
         )
         .route("/api/monitor/instances/:code/hosts", post(register_host))
         .route(
+            "/api/monitor/instances/:code/linked-ci-ids",
+            get(linked_ci_ids),
+        )
+        .route(
             "/api/monitor/instances/:code/hosts/massupdate",
             post(mass_update_hosts),
+        )
+        .route(
+            "/api/monitor/instances/:code/hosts/massadd",
+            post(mass_add_hosts),
         )
         .route(
             "/api/monitor/instances/:code/hosts/delete",
@@ -458,6 +466,317 @@ async fn register_host(
     )
     .await;
     Ok(Json(result))
+}
+
+/// 该实例已纳管的配置项 ID 列表，供批量纳管弹窗标记「已纳管」。
+async fn linked_ci_ids(
+    State(state): State<Arc<AppState>>,
+    auth: auth::AuthUser,
+    Path(code): Path<String>,
+) -> Result<Json<Value>, AppError> {
+    permit_read(&state, &auth).await?;
+    require_code(&code)?;
+    let ids: Vec<String> = sqlx::query_scalar::<_, String>(
+        "SELECT ci_id FROM zbx_host_links \
+         WHERE instance_code = ? AND ci_id IS NOT NULL AND ci_id <> ''",
+    )
+    .bind(&code)
+    .fetch_all(&state.db)
+    .await
+    .map_err(|e| AppError::internal(format!("查询已纳管配置项失败: {e}")))?;
+    Ok(Json(json!({ "code": 0, "data": ids })))
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct MassAddHostOverride {
+    #[serde(alias = "ci_id")]
+    ci_id: String,
+    #[serde(default, alias = "host_name")]
+    hostname: String,
+    /// 可见名；留空则 Zabbix 里与主机名相同
+    #[serde(default, alias = "display_name")]
+    display_name: String,
+    /// 逐台可改的接口 IP；留空取配置项业务/运维 IP
+    #[serde(default, alias = "iface_ip")]
+    ip: String,
+}
+
+/// 整批共用的接口配置：类型 / 端口 / SNMP 参数
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct MassAddIface {
+    /// 1=Agent(含 ICMP) 2=SNMP 3=IPMI
+    #[serde(default, alias = "iface_type", alias = "type")]
+    iface_type: Option<i64>,
+    #[serde(default)]
+    port: Option<String>,
+    #[serde(default)]
+    snmp_version: Option<i64>,
+    #[serde(default)]
+    community: Option<String>,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct MassAddHostsBody {
+    #[serde(alias = "ci_ids")]
+    ci_ids: Vec<String>,
+    #[serde(alias = "group_ids")]
+    group_ids: Vec<String>,
+    #[serde(default, alias = "template_ids")]
+    template_ids: Vec<String>,
+    /// 勾选后逐台改的主机名，未提供的按配置项推导
+    #[serde(default)]
+    hosts: Vec<MassAddHostOverride>,
+    /// 整批共用的接口配置；缺省按 Agent 接口（10050）创建
+    #[serde(default)]
+    iface: Option<MassAddIface>,
+}
+
+/// 从 CMDB 批量纳管：勾选多台配置项，统一套主机组 / 模板一次注册。
+/// 已纳管或缺 IP 的配置项跳过并在结果里说明原因；单台失败不影响其余。
+async fn mass_add_hosts(
+    State(state): State<Arc<AppState>>,
+    auth: auth::AuthUser,
+    Path(code): Path<String>,
+    Json(body): Json<MassAddHostsBody>,
+) -> Result<Json<Value>, AppError> {
+    permit_operate(&state, &auth).await?;
+    require_code(&code)?;
+
+    let mut ci_ids: Vec<String> = Vec::new();
+    for raw in &body.ci_ids {
+        let id = raw.trim();
+        if !id.is_empty() && !ci_ids.iter().any(|x| x == id) {
+            ci_ids.push(id.to_string());
+        }
+    }
+    if ci_ids.is_empty() {
+        return Err(AppError::bad("请选择配置项"));
+    }
+    if ci_ids.len() > 200 {
+        return Err(AppError::bad("单次最多纳管 200 台"));
+    }
+    let group_ids: Vec<String> = body
+        .group_ids
+        .iter()
+        .map(|s| s.trim().to_string())
+        .filter(|s| !s.is_empty())
+        .collect();
+    if group_ids.is_empty() {
+        return Err(AppError::bad("请选择主机组"));
+    }
+    let template_ids: Vec<String> = body
+        .template_ids
+        .iter()
+        .map(|s| s.trim().to_string())
+        .filter(|s| !s.is_empty())
+        .collect();
+
+    // 该实例已纳管的配置项，直接跳过（避免重复创建同名主机）
+    let linked_ci: HashSet<String> = sqlx::query_scalar::<_, String>(
+        "SELECT ci_id FROM zbx_host_links \
+         WHERE instance_code = ? AND ci_id IS NOT NULL AND ci_id <> ''",
+    )
+    .bind(&code)
+    .fetch_all(&state.db)
+    .await
+    .map_err(|e| AppError::internal(format!("查询已纳管对照失败: {e}")))?
+    .into_iter()
+    .collect();
+
+    let mut created: Vec<Value> = Vec::new();
+    let mut skipped: Vec<Value> = Vec::new();
+    let mut failed: Vec<Value> = Vec::new();
+
+    // 勾选后逐台改的主机名 / 可见名；主机名未指定则按配置项 hostname 属性推导
+    let mut overrides: HashMap<String, String> = HashMap::new();
+    let mut display_overrides: HashMap<String, String> = HashMap::new();
+    let mut ip_overrides: HashMap<String, String> = HashMap::new();
+    for item in &body.hosts {
+        let id = item.ci_id.trim();
+        if id.is_empty() {
+            continue;
+        }
+        let name = item.hostname.trim();
+        if !name.is_empty() {
+            overrides.insert(id.to_string(), name.to_string());
+        }
+        let display = item.display_name.trim();
+        if !display.is_empty() {
+            display_overrides.insert(id.to_string(), display.to_string());
+        }
+        let ip = item.ip.trim();
+        if !ip.is_empty() {
+            ip_overrides.insert(id.to_string(), ip.to_string());
+        }
+    }
+
+    // 整批共用的接口配置：1=Agent(含 ICMP) 2=SNMP 3=IPMI
+    let iface_type = body.iface.as_ref().and_then(|i| i.iface_type).unwrap_or(1);
+    if !(1..=4i64).contains(&iface_type) {
+        return Err(AppError::bad("接口类型无效"));
+    }
+    let port = {
+        let raw = body
+            .iface
+            .as_ref()
+            .and_then(|i| i.port.clone())
+            .unwrap_or_default();
+        let p = raw.trim();
+        if p.is_empty() {
+            match iface_type {
+                2 => "161".to_string(),
+                3 => "623".to_string(),
+                _ => "10050".to_string(),
+            }
+        } else {
+            if !p.chars().all(|c| c.is_ascii_digit()) || p.len() > 5 {
+                return Err(AppError::bad("接口端口无效"));
+            }
+            p.to_string()
+        }
+    };
+    let snmp_version = body.iface.as_ref().and_then(|i| i.snmp_version).unwrap_or(2);
+    let community = body
+        .iface
+        .as_ref()
+        .and_then(|i| i.community.as_deref())
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .unwrap_or("{$SNMP_COMMUNITY}")
+        .to_string();
+    let mut used_names: HashSet<String> = HashSet::new();
+
+    for ci_id in ci_ids {
+        let ci = match load_ci(&state, &ci_id).await {
+            Ok(ci) => ci,
+            Err(e) => {
+                failed.push(json!({ "ciId": ci_id, "name": "", "reason": e.message }));
+                continue;
+            }
+        };
+        if let Err(e) = ensure_ci_visible(&state, &auth, &ci).await {
+            skipped.push(json!({ "ciId": ci.id, "name": ci.name, "reason": e.message }));
+            continue;
+        }
+        if linked_ci.contains(&ci.id) {
+            skipped.push(json!({ "ciId": ci.id, "name": ci.name, "reason": "已纳管" }));
+            continue;
+        }
+        let hostname = match overrides.get(&ci.id) {
+            Some(v) => v.clone(),
+            None => attr_str(&ci.attributes, &["hostname"]).unwrap_or_else(|| ci.name.clone()),
+        };
+        if hostname.chars().count() > 128 {
+            failed.push(json!({
+                "ciId": ci.id, "name": ci.name, "reason": "主机名超过 128 字符",
+            }));
+            continue;
+        }
+        if !used_names.insert(hostname.clone()) {
+            failed.push(json!({
+                "ciId": ci.id, "name": ci.name, "reason": "本批次主机名重复",
+            }));
+            continue;
+        }
+        // IP：逐台可改，默认取配置项业务/运维 IP
+        let ip = match ip_overrides.get(&ci.id) {
+            Some(v) => v.clone(),
+            None => match attr_str(&ci.attributes, &["ip", "mgmt_ip"]) {
+                Some(v) => v,
+                None => {
+                    skipped.push(json!({
+                        "ciId": ci.id, "name": ci.name, "reason": "缺少业务/运维 IP",
+                    }));
+                    continue;
+                }
+            },
+        };
+        let mut interface = json!({
+            "type": iface_type,
+            "main": 1,
+            "useip": 1,
+            "ip": ip,
+            "dns": "",
+            "port": port,
+        });
+        if iface_type == 2 {
+            interface["snmpVersion"] = json!(snmp_version);
+            interface["community"] = json!(community);
+        }
+        let mut payload = json!({
+            "ciId": ci.id,
+            "hostname": hostname,
+            "ip": ip,
+            "interfaces": [interface],
+            "groupIds": group_ids.clone(),
+            "status": 0,
+        });
+        // 可见名留空则 Zabbix 里显示为主机名
+        if let Some(display) = display_overrides.get(&ci.id) {
+            payload["displayName"] = json!(display);
+        }
+        if !template_ids.is_empty() {
+            payload["templateIds"] = json!(template_ids.clone());
+        }
+        let path = format!("/api/instances/{code}/hosts");
+        match ctl_request(&state, reqwest::Method::POST, &path, None, Some(&payload)).await {
+            Ok(result) => {
+                let host_id = result["data"]["hostId"].as_str().unwrap_or("").to_string();
+                if host_id.is_empty() {
+                    failed.push(json!({
+                        "ciId": ci.id, "name": ci.name, "reason": "Zabbix 未返回主机 ID",
+                    }));
+                    continue;
+                }
+                let link_ip = result["data"]["ip"].as_str().unwrap_or(ip.as_str()).to_string();
+                sqlx::query(
+                    "INSERT INTO zbx_host_links \
+                     (instance_code, host_id, hostname, ip, ci_id, synced_at) \
+                     VALUES (?, ?, ?, ?, ?, UTC_TIMESTAMP()) \
+                     ON DUPLICATE KEY UPDATE hostname = VALUES(hostname), ip = VALUES(ip), \
+                     ci_id = VALUES(ci_id), synced_at = UTC_TIMESTAMP()",
+                )
+                .bind(&code)
+                .bind(&host_id)
+                .bind(&hostname)
+                .bind(&link_ip)
+                .bind(&ci.id)
+                .execute(&state.db)
+                .await
+                .map_err(|e| AppError::internal(format!("写入主机对照失败: {e}")))?;
+                created.push(json!({
+                    "ciId": ci.id,
+                    "name": ci.name,
+                    "hostId": host_id,
+                    "hostname": hostname,
+                    "ip": link_ip,
+                }));
+            }
+            Err(e) => failed.push(json!({ "ciId": ci.id, "name": ci.name, "reason": e.message })),
+        }
+    }
+
+    let detail = json!({
+        "instanceCode": code,
+        "requested": body.ci_ids.len(),
+        "created": created.len(),
+        "skipped": skipped.len(),
+        "failed": failed.len(),
+    });
+    audit_ok(&state, &auth, "monitor_host_mass_add", &code, &detail).await;
+
+    Ok(Json(json!({
+        "code": 0,
+        "data": {
+            "created": created.len(),
+            "hosts": created,
+            "skipped": skipped,
+            "failed": failed,
+        }
+    })))
 }
 
 async fn get_host_detail(

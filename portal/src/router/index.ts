@@ -161,6 +161,12 @@ const routes = [
         meta: { title: '模板设计', icon: 'EditPen', permission: 'monitor:read' }
       },
       {
+        path: 'monitor/sla',
+        name: 'MonitorSla',
+        component: () => import('../views/monitor/SlaPage.vue'),
+        meta: { title: '可用性 SLA', icon: 'TrendCharts', permission: 'monitor:sla' }
+      },
+      {
         path: 'config',
         name: 'Config',
         component: () => import('../views/config/ConfigPage.vue'),

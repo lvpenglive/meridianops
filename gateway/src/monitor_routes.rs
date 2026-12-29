@@ -53,6 +53,7 @@ pub fn routes() -> Router<Arc<AppState>> {
         .route("/api/monitor/tasks/:id", get(get_task))
         .merge(crate::monitor_scheme::routes())
         .merge(crate::monitor_designer::routes())
+        .merge(crate::monitor_sla::routes())
 }
 
 #[derive(Debug, Deserialize)]

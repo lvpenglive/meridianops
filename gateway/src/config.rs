@@ -21,7 +21,31 @@ pub struct GatewayConfig {
     pub eventide_lookup: EventideLookupConfig,
     #[serde(default)]
     pub zabbix_ctl: ZabbixCtlConfig,
+    #[serde(default)]
+    pub monitor_sla: MonitorSlaConfig,
     pub systems: Vec<SystemConfig>,
+}
+
+/// 主机可用性 SLA 采样。Gateway 定时向后端 zabbix-ctl 采样，累加停机/降级秒数落库。
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(default)]
+pub struct MonitorSlaConfig {
+    /// 是否启用采样（默认开）
+    pub enabled: bool,
+    /// 采样间隔（秒），最小 30
+    pub interval_secs: u64,
+    /// B 口径降级判定的 Zabbix 严重度下限（0 未分类 ~ 5 灾难），默认 3 = 一般严重
+    pub degraded_min_severity: u32,
+}
+
+impl Default for MonitorSlaConfig {
+    fn default() -> Self {
+        Self {
+            enabled: true,
+            interval_secs: 60,
+            degraded_min_severity: 3,
+        }
+    }
 }
 
 /// Eventide Lookup 同步：把本系统主机投影推到 Eventide 外表。
@@ -392,6 +416,7 @@ impl Default for GatewayConfig {
             logs: LogsConfig::default(),
             eventide_lookup: EventideLookupConfig::default(),
             zabbix_ctl: ZabbixCtlConfig::default(),
+            monitor_sla: MonitorSlaConfig::default(),
             systems: vec![
                 SystemConfig {
                     id: "axleops".to_string(),
