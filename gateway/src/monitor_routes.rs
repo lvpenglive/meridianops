@@ -283,14 +283,79 @@ async fn hosts(
     auth: auth::AuthUser,
     Path(code): Path<String>,
     RawQuery(query): RawQuery,
-) -> Result<impl IntoResponse, AppError> {
+) -> Result<Json<Value>, AppError> {
     permit_read(&state, &auth).await?;
-    proxy_get(
+    let mut body = proxy_get_json(
         &state,
         &format!("/api/instances/{code}/hosts"),
         query.as_deref(),
     )
-    .await
+    .await?;
+    // zabbix-ctl 的主机响应不含 CMDB 关联与安装路径，这里按对照表补齐，
+    // 否则前端「CMDB 关联」「安装目录」两列恒为空。
+    attach_cmdb_links(&state, code.trim(), &mut body).await;
+    Ok(Json(body))
+}
+
+/// 把 zbx_host_links 的 ci_id / install_path 补进主机列表的每一项。
+/// 对照表由 zabbix-ctl 维护，查询失败时保持原样返回。
+async fn attach_cmdb_links(state: &AppState, instance_code: &str, body: &mut Value) {
+    let Some(items) = body
+        .get_mut("data")
+        .and_then(|d| d.get_mut("items"))
+        .and_then(|i| i.as_array_mut())
+    else {
+        return;
+    };
+    let host_ids: Vec<String> = items
+        .iter()
+        .filter_map(|it| it.get("hostId").and_then(|v| v.as_str()).map(str::to_string))
+        .collect();
+    if host_ids.is_empty() {
+        return;
+    }
+    let placeholders = host_ids.iter().map(|_| "?").collect::<Vec<_>>().join(",");
+    let sql = format!(
+        "SELECT host_id, ci_id, install_path FROM zbx_host_links \
+         WHERE instance_code = ? AND host_id IN ({placeholders})"
+    );
+    let mut query = sqlx::query(&sql).bind(instance_code);
+    for id in &host_ids {
+        query = query.bind(id);
+    }
+    let rows = match query.fetch_all(&state.db).await {
+        Ok(v) => v,
+        Err(_) => return,
+    };
+    let mut map: std::collections::HashMap<String, (Option<String>, Option<String>)> =
+        std::collections::HashMap::new();
+    for row in rows {
+        let host_id: String = row.try_get("host_id").unwrap_or_default();
+        let ci_id: Option<String> = row.try_get("ci_id").ok().flatten();
+        let install_path: Option<String> = row.try_get("install_path").ok().flatten();
+        map.insert(host_id, (ci_id, install_path));
+    }
+    for item in items.iter_mut() {
+        let Some(host_id) = item
+            .get("hostId")
+            .and_then(|v| v.as_str())
+            .map(str::to_string)
+        else {
+            continue;
+        };
+        match map.get(&host_id) {
+            Some((ci_id, install_path)) => {
+                item["ciId"] = json!(ci_id);
+                item["cmdbLinked"] = json!(ci_id.is_some());
+                item["installPath"] = json!(install_path);
+            }
+            None => {
+                item["ciId"] = json!(null);
+                item["cmdbLinked"] = json!(false);
+                item["installPath"] = json!(null);
+            }
+        }
+    }
 }
 
 async fn problems(
@@ -771,6 +836,30 @@ pub(crate) async fn ensure_agent_job_credential(
         sample.join(", "),
         more
     )))
+}
+
+async fn proxy_get_json(
+    state: &AppState,
+    path: &str,
+    query: Option<&str>,
+) -> Result<Value, AppError> {
+    let (base, token) = ctl_endpoint(state)?;
+    let mut url = format!("{base}{path}");
+    if let Some(q) = query.filter(|s| !s.is_empty()) {
+        url.push('?');
+        url.push_str(q);
+    }
+    let response = state
+        .client
+        .get(url)
+        .header("Authorization", format!("Bearer {token}"))
+        .send()
+        .await
+        .map_err(|e| AppError::internal(format!("调用 zabbix-ctl 失败: {e}")))?;
+    response
+        .json::<Value>()
+        .await
+        .map_err(|e| AppError::internal(format!("解析 zabbix-ctl 响应失败: {e}")))
 }
 
 async fn forward(response: reqwest::Response) -> Result<impl IntoResponse, AppError> {
