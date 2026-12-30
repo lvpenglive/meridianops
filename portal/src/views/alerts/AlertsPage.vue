@@ -150,12 +150,36 @@
             </el-table-column>
             <el-table-column label="告警IP" width="140" show-overflow-tooltip>
               <template #default="{ row }">
-                {{ alertIp(row) }}
+                <el-link
+                  v-if="isRealValue(alertIp(row))"
+                  type="primary"
+                  :underline="false"
+                  @click="goAssetsByKeyword(alertIp(row))"
+                >
+                  {{ alertIp(row) }}
+                </el-link>
+                <span v-else>{{ alertIp(row) }}</span>
               </template>
             </el-table-column>
             <el-table-column label="主机名/资产" min-width="160" show-overflow-tooltip>
               <template #default="{ row }">
-                {{ alertHostname(row) }}
+                <el-link
+                  v-if="row.ciId"
+                  type="primary"
+                  :underline="false"
+                  @click="goAssetDetail(row.ciId)"
+                >
+                  {{ alertHostname(row) }}
+                </el-link>
+                <el-link
+                  v-else-if="isRealValue(alertHostname(row))"
+                  type="primary"
+                  :underline="false"
+                  @click="goMonitorByHostname(alertHostname(row))"
+                >
+                  {{ alertHostname(row) }}
+                </el-link>
+                <span v-else>{{ alertHostname(row) }}</span>
               </template>
             </el-table-column>
             <el-table-column label="来源" width="110">
@@ -1858,6 +1882,26 @@ function alertHostname(row: AlertEvent): string {
   const lbl = row.labels as Record<string, unknown>
   const raw = lbl.hostname || lbl.host || lbl.host_name || lbl.hostName || lbl.trap_hosts || lbl.target || lbl.name
   return typeof raw === 'string' && raw ? raw : 'N/A'
+}
+
+/** 是否为可用值（排除空与占位符） */
+function isRealValue(value: string): boolean {
+  return !!value && value !== 'N/A' && value !== '-'
+}
+
+/** 按 IP 跳到资产清单并预填搜索 */
+function goAssetsByKeyword(keyword: string) {
+  router.push({ path: '/assets', query: { keyword } })
+}
+
+/** 告警已关联资产时，直接进入资产详情 */
+function goAssetDetail(ciId: string) {
+  router.push(`/assets/${ciId}`)
+}
+
+/** 未关联资产时，按主机名跳到主机名册搜索 */
+function goMonitorByHostname(hostname: string) {
+  router.push({ path: '/monitor', query: { search: hostname } })
 }
 
 

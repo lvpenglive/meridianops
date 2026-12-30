@@ -50,6 +50,10 @@ pub fn routes() -> Router<Arc<AppState>> {
         .route("/api/cmdb/instances", get(list_instances).post(create_instance))
         .route("/api/cmdb/instances/batch", axum::routing::post(batch_create_instances))
         .route(
+            "/api/cmdb/instances/batch-delete",
+            axum::routing::post(batch_delete_instances),
+        )
+        .route(
             "/api/cmdb/instances/:id",
             get(get_instance).put(update_instance).delete(delete_instance),
         )
@@ -489,6 +493,8 @@ struct InstanceQuery {
     /// bound / unbound：是否已绑 SSH 凭据
     #[serde(rename = "sshCredential")]
     ssh_credential: Option<String>,
+    /// bound / unbound：是否已被 Zabbix 纳管
+    monitored: Option<String>,
     page: Option<u64>,
     #[serde(rename = "pageSize")]
     page_size: Option<u64>,
@@ -546,6 +552,11 @@ async fn list_instances(
         .as_deref()
         .and_then(|s| if s.is_empty() { None } else { Some(s) });
 
+    let monitored = q
+        .monitored
+        .as_deref()
+        .and_then(|s| if s.is_empty() { None } else { Some(s) });
+
     let (total, items) = db::query_ci_instances(
         &state.db,
         model_id,
@@ -553,17 +564,31 @@ async fn list_instances(
         keyword,
         department_id,
         ssh_credential,
+        monitored,
         page,
         page_size,
     )
     .await?;
     let ids: Vec<String> = items.iter().map(|i| i.id.clone()).collect();
     let owners = db::list_ci_owners_map(&state.db, &ids).await?;
+    let monitor_links = db::map_ci_monitor_links(&state.db, &ids).await;
     let data: Vec<serde_json::Value> = items
         .iter()
         .map(|i| {
             let empty = Vec::new();
-            db::ci_instance_json(i, owners.get(&i.id).unwrap_or(&empty))
+            let mut value = db::ci_instance_json(i, owners.get(&i.id).unwrap_or(&empty));
+            match monitor_links.get(&i.id) {
+                Some((instance_code, host_id, hostname)) => {
+                    value["monitored"] = serde_json::json!(true);
+                    value["monitorInstance"] = serde_json::json!(instance_code);
+                    value["monitorHostId"] = serde_json::json!(host_id);
+                    value["monitorHostname"] = serde_json::json!(hostname);
+                }
+                None => {
+                    value["monitored"] = serde_json::json!(false);
+                }
+            }
+            value
         })
         .collect();
 
@@ -798,6 +823,71 @@ async fn delete_instance(
 
     crate::eventide_lookup_sync::bump(&state);
     Ok(Json(serde_json::json!({ "code": 0, "message": "ok" })))
+}
+
+#[derive(Debug, Deserialize)]
+struct BatchDeleteInstancesRequest {
+    #[serde(alias = "ids", alias = "instanceIds")]
+    ids: Vec<String>,
+}
+
+/// 批量删除资产。逐条处理，失败的跳过并返回原因，不影响其余。
+async fn batch_delete_instances(
+    State(state): State<Arc<AppState>>,
+    ConnectInfo(addr): ConnectInfo<SocketAddr>,
+    headers: HeaderMap,
+    auth: auth::AuthUser,
+    Json(body): Json<BatchDeleteInstancesRequest>,
+) -> Result<Json<serde_json::Value>, AppError> {
+    auth::require_permission(&auth, "asset:delete")?;
+    crate::license_routes::require_active_license(&state.db).await?;
+    let ip = audit::extract_ip(&headers, Some(addr));
+
+    let mut ids: Vec<String> = body
+        .ids
+        .iter()
+        .map(|s| s.trim().to_string())
+        .filter(|s| !s.is_empty())
+        .collect();
+    ids.sort();
+    ids.dedup();
+    if ids.is_empty() {
+        return Err(AppError::bad("请选择要删除的资产"));
+    }
+    if ids.len() > 200 {
+        return Err(AppError::bad("单次最多删除 200 条"));
+    }
+
+    let mut deleted: Vec<String> = Vec::new();
+    let mut failed: Vec<serde_json::Value> = Vec::new();
+    for id in &ids {
+        let existing = match db::find_ci_instance_by_id(&state.db, id).await? {
+            Some(v) => v,
+            None => {
+                failed.push(serde_json::json!({ "id": id, "reason": "资产不存在" }));
+                continue;
+            }
+        };
+        match db::delete_ci_instance(&state.db, id).await {
+            Ok(_) => {
+                deleted.push(id.clone());
+                let detail = serde_json::json!({ "name": existing.name, "modelId": existing.model_id });
+                let _ = audit::log_async(
+                    &state.db, &auth, "delete_ci", "ci_instance", id, Some(&detail), &ip, "success",
+                )
+                .await;
+            }
+            Err(e) => failed.push(serde_json::json!({ "id": id, "reason": format!("{e}") })),
+        }
+    }
+
+    if !deleted.is_empty() {
+        crate::eventide_lookup_sync::bump(&state);
+    }
+    Ok(Json(serde_json::json!({
+        "code": 0,
+        "data": { "deleted": deleted.len(), "failed": failed }
+    })))
 }
 
 // ---- CI 关系 ----

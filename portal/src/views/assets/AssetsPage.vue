@@ -38,7 +38,7 @@
               placeholder="状态"
               clearable
               style="width: 120px"
-              @change="fetchList"
+              @change="onFilterChange"
             >
               <el-option label="运行中" value="running" />
               <el-option label="已停止" value="stopped" />
@@ -50,14 +50,24 @@
               placeholder="SSH 凭据"
               clearable
               style="width: 130px"
-              @change="fetchList"
+              @change="onFilterChange"
             >
               <el-option label="已绑凭据" value="bound" />
               <el-option label="未绑凭据" value="unbound" />
             </el-select>
+            <el-select
+              v-model="monitoredFilter"
+              placeholder="监控纳管"
+              clearable
+              style="width: 130px"
+              @change="onFilterChange"
+            >
+              <el-option label="已纳管" value="bound" />
+              <el-option label="未纳管" value="unbound" />
+            </el-select>
             <el-input
               v-model="keyword"
-              placeholder="搜索资产名称..."
+              placeholder="搜索名称 / IP / 标签..."
               clearable
               style="width: 220px"
               @keyup.enter="onSearch"
@@ -69,6 +79,16 @@
           </div>
           <div class="toolbar-right">
             <el-button :icon="Refresh" circle @click="fetchList" />
+            <el-button
+              v-if="hasPermission('asset:delete')"
+              type="danger"
+              plain
+              :disabled="!selectedRows.length"
+              :loading="batchDeleting"
+              @click="onBatchDelete"
+            >
+              批量删除{{ selectedRows.length ? ` (${selectedRows.length})` : '' }}
+            </el-button>
             <el-dropdown v-if="hasPermission('asset:create')" split-button type="success" :icon="Upload" @click="openImport">
               批量导入
               <template #dropdown>
@@ -99,7 +119,16 @@
         </div>
       </template>
 
-      <el-table :data="list.items" v-loading="loading" stripe size="default">
+      <el-table
+        ref="tableRef"
+        :data="list.items"
+        v-loading="loading"
+        stripe
+        size="default"
+        row-key="id"
+        @selection-change="onSelectionChange"
+      >
+        <el-table-column type="selection" width="45" fixed="left" reserve-selection />
         <el-table-column prop="name" label="名称" min-width="200" show-overflow-tooltip>
           <template #default="{ row }">
             <el-link type="primary" :underline="false" @click="goToDetail(row.id)">{{ row.name }}</el-link>
@@ -127,7 +156,7 @@
             <span v-else class="text-muted">—</span>
           </template>
         </el-table-column>
-        <el-table-column label="关键属性 / 标签" min-width="260">
+        <el-table-column label="关键属性 / 标签" min-width="230">
           <template #default="{ row }">
             <span v-for="(val, key) in keyAttrs(row)" :key="key" class="attr-chip">
               <span class="attr-label">{{ key }}:</span> {{ val }}
@@ -137,6 +166,18 @@
             </el-tooltip>
             <el-tag v-if="row.tags" size="small" type="info" effect="plain" class="tag-chip">{{ row.tags }}</el-tag>
             <span v-if="!Object.keys(keyAttrs(row)).length && !row.tags" class="text-muted">—</span>
+          </template>
+        </el-table-column>
+        <el-table-column label="监控" width="90">
+          <template #default="{ row }">
+            <el-tooltip
+              v-if="row.monitored"
+              :content="`${row.monitorInstance || ''} / ${row.monitorHostname || row.monitorHostId || ''}`"
+              placement="top"
+            >
+              <el-tag type="success" size="small" effect="plain">已纳管</el-tag>
+            </el-tooltip>
+            <el-tag v-else type="info" size="small" effect="plain">未纳管</el-tag>
           </template>
         </el-table-column>
         <el-table-column label="来源 / 更新" width="170">
@@ -318,7 +359,7 @@
 
 <script setup lang="ts">
 import { ref, reactive, onMounted, computed } from 'vue'
-import { useRouter } from 'vue-router'
+import { useRoute, useRouter } from 'vue-router'
 import { ElMessage, ElMessageBox, type UploadFile, type UploadFiles, type UploadInstance } from 'element-plus'
 import { Plus, Search, Refresh, Grid, Monitor, Cpu, Coin, Connection, Service, Upload, UploadFilled, Download, Key } from '@element-plus/icons-vue'
 import { exportSheetsToExcel, exportToCsv, parseSpreadsheet } from '../../utils/export'
@@ -327,6 +368,7 @@ import {
   getCiModel,
   listCiInstances,
   deleteCiInstance,
+  batchDeleteInstances,
   batchCreateInstances,
   getCmdbStats,
 } from '../../api/cmdb'
@@ -336,6 +378,7 @@ import AssetFormDialog from './AssetFormDialog.vue'
 
 const userStore = useUserStore()
 const router = useRouter()
+const route = useRoute()
 const hasPermission = (code: string) => userStore.hasPermission(code)
 
 const goToDetail = (id: string) => router.push(`/assets/${id}`)
@@ -387,6 +430,7 @@ const list = reactive({ items: [] as CiInstance[], total: 0 })
 const selectedModelId = ref('')
 const statusFilter = ref('')
 const sshCredentialFilter = ref('')
+const monitoredFilter = ref('')
 const keyword = ref('')
 const page = ref(1)
 const pageSize = ref(20)
@@ -398,6 +442,7 @@ async function fetchList() {
       modelId: selectedModelId.value || undefined,
       status: statusFilter.value || undefined,
       sshCredential: (sshCredentialFilter.value as 'bound' | 'unbound') || undefined,
+      monitored: (monitoredFilter.value as 'bound' | 'unbound') || undefined,
       keyword: keyword.value || undefined,
       page: page.value,
       pageSize: pageSize.value,
@@ -418,6 +463,12 @@ function filterByModel(modelId: string) {
 }
 
 function onSearch() {
+  page.value = 1
+  fetchList()
+}
+
+/** 筛选条件变化时回到第一页，避免停留在越界页码显示空列表 */
+function onFilterChange() {
   page.value = 1
   fetchList()
 }
@@ -574,6 +625,44 @@ async function onDelete(row: CiInstance) {
     fetchList()
     fetchStats()
   } catch { /* cancelled */ }
+}
+
+// ---- 批量删除 ----
+const selectedRows = ref<CiInstance[]>([])
+const batchDeleting = ref(false)
+const tableRef = ref()
+
+function onSelectionChange(rows: CiInstance[]) {
+  selectedRows.value = rows
+}
+
+async function onBatchDelete() {
+  const rows = selectedRows.value
+  if (!rows.length) return
+  const monitoredCount = rows.filter((r) => r.monitored).length
+  const tip = monitoredCount
+    ? `选中的 ${rows.length} 项中有 ${monitoredCount} 项正在被监控纳管，删除后将自动解除纳管关联（Zabbix 主机本身不会被删除）。关联的关系也将被删除，此操作不可恢复。`
+    : `确定删除选中的 ${rows.length} 项资产吗？关联的关系也将被删除，此操作不可恢复。`
+  try {
+    await ElMessageBox.confirm(tip, '批量删除确认', {
+      type: 'warning',
+      confirmButtonText: '确定删除',
+      confirmButtonClass: 'el-button--danger',
+    })
+    batchDeleting.value = true
+    const res = await batchDeleteInstances(rows.map((r) => r.id))
+    if (res.failed?.length) {
+      ElMessage.warning(`已删除 ${res.deleted} 项，${res.failed.length} 项失败：${res.failed[0].reason}`)
+    } else {
+      ElMessage.success(`已删除 ${res.deleted} 项资产`)
+    }
+    selectedRows.value = []
+    tableRef.value?.clearSelection()
+    fetchList()
+    fetchStats()
+  } catch { /* cancelled */ } finally {
+    batchDeleting.value = false
+  }
 }
 
 // ---- 批量导入 ----
@@ -869,6 +958,9 @@ async function exportData(format: 'xlsx' | 'csv') {
 
 // ---- 初始化 ----
 onMounted(async () => {
+  // 支持从告警等页面带 keyword 跳转过来，预填搜索
+  const qKeyword = typeof route.query.keyword === 'string' ? route.query.keyword.trim() : ''
+  if (qKeyword) keyword.value = qKeyword
   // 三个请求无依赖关系，并行加载减少等待时间
   await Promise.all([fetchModels(), fetchList(), fetchStats()])
 })

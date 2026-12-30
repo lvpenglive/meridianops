@@ -115,6 +115,13 @@ export function deleteCiInstance(id: string): Promise<void> {
   return request.delete(`/cmdb/instances/${id}`)
 }
 
+/** 批量删除 CI 实例（需 asset:delete），逐条处理并返回失败明细 */
+export function batchDeleteInstances(
+  ids: string[],
+): Promise<{ deleted: number; failed: Array<{ id: string; reason: string }> }> {
+  return request.post('/cmdb/instances/batch-delete', { ids })
+}
+
 /** 批量导入 CI 实例（Excel/CSV 解析后提交，需 asset:create） */
 export function batchCreateInstances(data: BatchCreateInstancesRequest): Promise<BatchImportResult> {
   return request.post('/cmdb/instances/batch', data)

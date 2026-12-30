@@ -439,6 +439,14 @@ export interface CiInstance {
   lastSyncedAt?: string | null
   createdAt: string
   updatedAt: string
+  /** 是否已被 Zabbix 监控纳管（列表接口返回） */
+  monitored?: boolean
+  /** 纳管所在监控实例 code */
+  monitorInstance?: string
+  /** 纳管对应的 Zabbix 主机 ID */
+  monitorHostId?: string
+  /** 纳管对应的 Zabbix 主机名 */
+  monitorHostname?: string
 }
 
 /** 资产页选人（不要求 user:read） */
@@ -470,6 +478,8 @@ export interface CiInstanceQuery {
   departmentId?: string
   /** bound / unbound */
   sshCredential?: 'bound' | 'unbound'
+  /** bound / unbound：是否已被监控纳管 */
+  monitored?: 'bound' | 'unbound'
   page?: number
   pageSize?: number
 }

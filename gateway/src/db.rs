@@ -1982,6 +1982,41 @@ pub struct CiInstance {
     pub updated_at: String,
 }
 
+/// 资产对应的监控纳管信息：ci_id -> (instance_code, host_id, hostname)。
+/// zbx_host_links 由 zabbix-ctl 维护，表不存在时返回空映射。
+pub async fn map_ci_monitor_links(
+    pool: &DbPool,
+    ci_ids: &[String],
+) -> std::collections::HashMap<String, (String, String, String)> {
+    let mut map = std::collections::HashMap::new();
+    if ci_ids.is_empty() {
+        return map;
+    }
+    let placeholders = ci_ids.iter().map(|_| "?").collect::<Vec<_>>().join(",");
+    let sql = format!(
+        "SELECT ci_id, instance_code, host_id, hostname FROM zbx_host_links \
+         WHERE ci_id IN ({placeholders})"
+    );
+    let mut query = sqlx::query(&sql);
+    for id in ci_ids {
+        query = query.bind(id);
+    }
+    let rows = match query.fetch_all(pool).await {
+        Ok(v) => v,
+        Err(_) => return map,
+    };
+    use sqlx::Row;
+    for row in rows {
+        let ci_id: Option<String> = row.try_get("ci_id").ok();
+        let Some(ci_id) = ci_id else { continue };
+        let instance_code: String = row.try_get("instance_code").unwrap_or_default();
+        let host_id: String = row.try_get("host_id").unwrap_or_default();
+        let hostname: String = row.try_get("hostname").unwrap_or_default();
+        map.insert(ci_id, (instance_code, host_id, hostname));
+    }
+    map
+}
+
 /// Eventide Lookup 同步用：全量实例（id / name / attributes）。
 pub async fn list_all_ci_instances_lite(
     pool: &DbPool,
@@ -2071,6 +2106,7 @@ pub async fn query_ci_instances(
     keyword: Option<&str>,
     department_id: Option<&str>,
     ssh_credential: Option<&str>,
+    monitored: Option<&str>,
     page: u64,
     page_size: u64,
 ) -> anyhow::Result<(i64, Vec<CiInstance>)> {
@@ -2086,8 +2122,12 @@ pub async fn query_ci_instances(
         args.push(v.to_string());
     }
     if let Some(v) = keyword {
-        conditions.push("name LIKE ?");
-        args.push(format!("%{}%", v));
+        // 名称、属性（IP/主机名等）、标签均可搜
+        conditions.push("(name LIKE ? OR CAST(attributes AS CHAR) LIKE ? OR tags LIKE ?)");
+        let like = format!("%{}%", v);
+        args.push(like.clone());
+        args.push(like.clone());
+        args.push(like);
     }
     if let Some(v) = department_id {
         conditions.push("department_id = ?");
@@ -2096,6 +2136,13 @@ pub async fn query_ci_instances(
     match ssh_credential {
         Some("bound") => conditions.push("ssh_credential_id IS NOT NULL"),
         Some("unbound") => conditions.push("ssh_credential_id IS NULL"),
+        _ => {}
+    }
+    match monitored {
+        Some("bound") => conditions
+            .push("EXISTS (SELECT 1 FROM zbx_host_links z WHERE z.ci_id = ci_instances.id)"),
+        Some("unbound") => conditions
+            .push("NOT EXISTS (SELECT 1 FROM zbx_host_links z WHERE z.ci_id = ci_instances.id)"),
         _ => {}
     }
 
@@ -2322,6 +2369,11 @@ pub async fn delete_ci_instance(pool: &DbPool, id: &str) -> anyhow::Result<()> {
         .bind(id)
         .execute(&mut *tx)
         .await?;
+    // 解除监控纳管关联：zbx_host_links 由 zabbix-ctl 维护，表可能尚未创建，失败不影响删除
+    let _ = sqlx::query("UPDATE zbx_host_links SET ci_id = NULL WHERE ci_id = ?")
+        .bind(id)
+        .execute(&mut *tx)
+        .await;
     // 先删关系
     sqlx::query("DELETE FROM ci_relations WHERE source_id = ? OR target_id = ?")
         .bind(id)

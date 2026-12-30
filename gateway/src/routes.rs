@@ -71,8 +71,10 @@ pub fn create_router(state: Arc<AppState>) -> Router {
             tracing::info!(path = %dir.display(), "托管门户静态资源");
             let index = dir.join("index.html");
             let serve = ServeDir::new(dir).append_index_html_on_directories(true);
+            // SPA 深链接（/assets/:id、/monitor?search=x）刷新时回退到 index.html。
+            // 用 fallback 而非 not_found_service：后者保留 404 状态码，会让深链接直接访问被判失败。
             if index.is_file() {
-                app = app.fallback_service(serve.not_found_service(ServeFile::new(index)));
+                app = app.fallback_service(serve.fallback(ServeFile::new(index)));
             } else {
                 app = app.fallback_service(serve);
             }
