@@ -100,62 +100,61 @@
       </template>
 
       <el-table :data="list.items" v-loading="loading" stripe size="default">
-        <el-table-column prop="name" label="名称" min-width="180" show-overflow-tooltip>
+        <el-table-column prop="name" label="名称" min-width="200" show-overflow-tooltip>
           <template #default="{ row }">
             <el-link type="primary" :underline="false" @click="goToDetail(row.id)">{{ row.name }}</el-link>
+            <el-tooltip
+              :content="row.sshCredentialId ? '已绑定 SSH 凭据' : '未绑定 SSH 凭据'"
+              placement="top"
+            >
+              <el-icon class="ssh-mark" :class="{ 'is-bound': !!row.sshCredentialId }"><Key /></el-icon>
+            </el-tooltip>
           </template>
         </el-table-column>
-        <el-table-column label="类型" width="120">
+        <el-table-column label="类型" width="110">
           <template #default="{ row }">
             <el-tag size="small" :type="modelTagType(row.modelId)">{{ modelName(row.modelId) }}</el-tag>
           </template>
         </el-table-column>
-        <el-table-column label="状态" width="100">
+        <el-table-column label="状态" width="90">
           <template #default="{ row }">
             <el-tag :type="statusTagType(row.status)" size="small">{{ statusLabel(row.status) }}</el-tag>
           </template>
         </el-table-column>
-        <el-table-column label="负责人" min-width="160" show-overflow-tooltip>
+        <el-table-column label="负责人" min-width="130" show-overflow-tooltip>
           <template #default="{ row }">
             <span v-if="ownerText(row)">{{ ownerText(row) }}</span>
             <span v-else class="text-muted">—</span>
           </template>
         </el-table-column>
-        <el-table-column label="SSH 凭据" width="100">
-          <template #default="{ row }">
-            <el-tag v-if="row.sshCredentialId" type="success" size="small">已绑</el-tag>
-            <el-tag v-else type="info" size="small">未绑</el-tag>
-          </template>
-        </el-table-column>
-        <el-table-column label="关键属性" min-width="280">
+        <el-table-column label="关键属性 / 标签" min-width="260">
           <template #default="{ row }">
             <span v-for="(val, key) in keyAttrs(row)" :key="key" class="attr-chip">
               <span class="attr-label">{{ key }}:</span> {{ val }}
             </span>
-            <span v-if="!Object.keys(keyAttrs(row)).length" class="text-muted">—</span>
+            <el-tooltip v-if="attrRest(row).length" :content="attrRest(row).join('；')" placement="top">
+              <span class="attr-more">+{{ attrRest(row).length }}</span>
+            </el-tooltip>
+            <el-tag v-if="row.tags" size="small" type="info" effect="plain" class="tag-chip">{{ row.tags }}</el-tag>
+            <span v-if="!Object.keys(keyAttrs(row)).length && !row.tags" class="text-muted">—</span>
           </template>
         </el-table-column>
-        <el-table-column prop="tags" label="标签" min-width="120" show-overflow-tooltip>
-          <template #default="{ row }">
-            <span v-if="row.tags">{{ row.tags }}</span>
-            <span v-else class="text-muted">—</span>
-          </template>
-        </el-table-column>
-        <el-table-column label="数据来源" width="160">
+        <el-table-column label="来源 / 更新" width="170">
           <template #default="{ row }">
             <div class="source-cell">
               <el-tag v-if="row.source" size="small" type="warning" effect="plain">{{ sourceLabel(row.source) }}</el-tag>
               <el-tag v-else size="small" type="info" effect="plain">手工录入</el-tag>
-              <span v-if="row.lastSyncedAt" class="sync-time">同步于 {{ formatTime(row.lastSyncedAt) }}</span>
+              <el-tooltip :content="formatTime(row.lastSyncedAt || row.updatedAt)" placement="top">
+                <span class="sync-time">
+                  {{ row.lastSyncedAt ? `同步于 ${formatRelative(row.lastSyncedAt)}` : formatRelative(row.updatedAt) }}
+                </span>
+              </el-tooltip>
             </div>
           </template>
         </el-table-column>
-        <el-table-column prop="updatedAt" label="更新时间" width="170">
-          <template #default="{ row }">{{ formatTime(row.updatedAt) }}</template>
-        </el-table-column>
-        <el-table-column label="操作" width="200" fixed="right">
+        <el-table-column label="操作" width="170" fixed="right">
           <template #default="{ row }">
-            <el-button size="small" link type="primary" :icon="View" @click="goToDetail(row.id)">查看</el-button>
+            <el-button size="small" link type="primary" @click="goToDetail(row.id)">查看</el-button>
             <el-button v-if="hasPermission('asset:update')" size="small" link type="primary" @click="openEdit(row)">编辑</el-button>
             <el-button v-if="hasPermission('asset:delete')" size="small" link type="danger" @click="onDelete(row)">删除</el-button>
           </template>
@@ -321,7 +320,7 @@
 import { ref, reactive, onMounted, computed } from 'vue'
 import { useRouter } from 'vue-router'
 import { ElMessage, ElMessageBox, type UploadFile, type UploadFiles, type UploadInstance } from 'element-plus'
-import { Plus, Search, Refresh, Grid, Monitor, Cpu, Coin, Connection, Service, Upload, UploadFilled, View, Download } from '@element-plus/icons-vue'
+import { Plus, Search, Refresh, Grid, Monitor, Cpu, Coin, Connection, Service, Upload, UploadFilled, Download, Key } from '@element-plus/icons-vue'
 import { exportSheetsToExcel, exportToCsv, parseSpreadsheet } from '../../utils/export'
 import {
   listCiModels,
@@ -442,33 +441,49 @@ function sourceLabel(s: string): string {
   return map[s] ?? s
 }
 
-/** 从 attributes 中提取关键属性（最多 3 个）展示在表格中 */
-function keyAttrs(row: CiInstance): Record<string, string> {
+/** 属性的中文标签白名单，未列出的属性不展示 */
+const ATTR_LABELS: Record<string, string> = {
+  hostname: '主机名',
+  ip: '业务IP',
+  mgmt_ip: '运维IP',
+  system_code: '编码',
+  system_level: '等级',
+  service_code: '服务编码',
+  service_type: '服务类型',
+  deploy_env: '环境',
+  mw_type: '类型',
+  version: '版本',
+  db_type: '类型',
+  instance: '实例',
+  device_name: '设备名',
+  os: 'OS',
+}
+
+function attrEntries(row: CiInstance): Array<{ label: string; value: string }> {
   const attrs = row.attributes || {}
-  const result: Record<string, string> = {}
-  const labels: Record<string, string> = {
-    hostname: '主机名',
-    ip: '业务IP',
-    mgmt_ip: '运维IP',
-    system_code: '编码',
-    system_level: '等级',
-    service_code: '服务编码',
-    service_type: '服务类型',
-    deploy_env: '环境',
-    mw_type: '类型',
-    version: '版本',
-    db_type: '类型',
-    instance: '实例',
-    device_name: '设备名',
-    os: 'OS',
-  }
+  const list: Array<{ label: string; value: string }> = []
   for (const [k, v] of Object.entries(attrs)) {
-    if (v !== null && v !== '' && v !== undefined && labels[k]) {
-      result[labels[k]] = String(v)
-      if (Object.keys(result).length >= 3) break
+    if (v !== null && v !== '' && v !== undefined && ATTR_LABELS[k]) {
+      list.push({ label: ATTR_LABELS[k], value: String(v) })
     }
   }
+  return list
+}
+
+/** 表格中只显示前 3 个关键属性，其余折叠为 +N */
+function keyAttrs(row: CiInstance): Record<string, string> {
+  const result: Record<string, string> = {}
+  for (const item of attrEntries(row).slice(0, 3)) {
+    result[item.label] = item.value
+  }
   return result
+}
+
+/** 折叠掉的关键属性，用于 +N 的悬浮提示 */
+function attrRest(row: CiInstance): string[] {
+  return attrEntries(row)
+    .slice(3)
+    .map((item) => `${item.label}: ${item.value}`)
 }
 
 function formatTime(t: string): string {
@@ -478,6 +493,23 @@ function formatTime(t: string): string {
   } catch {
     return t
   }
+}
+
+/** 相对时间：30 天内按分钟/小时/天显示，更早回退为完整时间 */
+function formatRelative(t: string): string {
+  if (!t) return '—'
+  const ts = new Date(t).getTime()
+  if (Number.isNaN(ts)) return t
+  const diff = Date.now() - ts
+  if (diff < 0) return formatTime(t)
+  const minutes = Math.floor(diff / 60000)
+  if (minutes < 1) return '刚刚'
+  if (minutes < 60) return `${minutes} 分钟前`
+  const hours = Math.floor(minutes / 60)
+  if (hours < 24) return `${hours} 小时前`
+  const days = Math.floor(hours / 24)
+  if (days < 30) return `${days} 天前`
+  return formatTime(t)
 }
 
 function ownerText(row: CiInstance): string {
@@ -901,6 +933,16 @@ onMounted(async () => {
 /* 数据来源列 */
 .source-cell { display: flex; flex-direction: column; gap: 2px; }
 .sync-time { font-size: 11px; color: #909399; }
+.ssh-mark { margin-left: 6px; font-size: 13px; color: #c0c4cc; vertical-align: middle; }
+.ssh-mark.is-bound { color: #67c23a; }
+.tag-chip { margin-right: 8px; }
+.attr-more {
+  display: inline-block;
+  margin-right: 8px;
+  font-size: 12px;
+  color: #409eff;
+  cursor: default;
+}
 
 /* 分页 */
 .pagination-row {
