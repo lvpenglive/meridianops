@@ -331,12 +331,12 @@
                 <template #default="{ row }">{{ row.uploaderName || '-' }}</template>
               </el-table-column>
               <el-table-column prop="createdAt" label="上传时间" width="160" />
-              <el-table-column label="操作" width="160" align="center">
+              <el-table-column label="操作" width="130" align="center" fixed="right">
                 <template #default="{ row }">
-                  <el-button link size="small" type="primary" :icon="Download" @click="downloadAttachment(row)">下载</el-button>
+                  <el-button link size="small" type="primary" @click="downloadAttachment(row)">下载</el-button>
                   <el-button
                     v-if="canDeleteAttachment(row)"
-                    link size="small" type="danger" :icon="Delete"
+                    link size="small" type="danger"
                     @click="deleteAttachmentItem(row)"
                   >删除</el-button>
                 </template>
@@ -376,7 +376,7 @@ import { useRoute, useRouter } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import {
   ArrowLeft, Check, ChatDotRound, Star, StarFilled,
-  SwitchButton, UploadFilled, Paperclip, Download, Delete,
+  SwitchButton, UploadFilled, Paperclip,
   Refresh, Collection, EditPen, Close, Plus, User,
   CircleCheck, CircleClose, SuccessFilled, Warning, Link, Memo,
 } from '@element-plus/icons-vue'

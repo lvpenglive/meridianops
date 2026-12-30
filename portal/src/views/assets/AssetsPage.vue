@@ -131,7 +131,7 @@
         <el-table-column type="selection" width="45" fixed="left" reserve-selection />
         <el-table-column prop="name" label="名称" min-width="200" show-overflow-tooltip>
           <template #default="{ row }">
-            <el-link type="primary" :underline="false" @click="goToDetail(row.id)">{{ row.name }}</el-link>
+            <el-link type="primary" underline="never" @click="goToDetail(row.id)">{{ row.name }}</el-link>
             <el-tooltip
               :content="row.sshCredentialId ? '已绑定 SSH 凭据' : '未绑定 SSH 凭据'"
               placement="top"
@@ -193,7 +193,7 @@
             </div>
           </template>
         </el-table-column>
-        <el-table-column label="操作" width="170" fixed="right">
+        <el-table-column label="操作" width="190" align="center" fixed="right">
           <template #default="{ row }">
             <el-button size="small" link type="primary" @click="goToDetail(row.id)">查看</el-button>
             <el-button v-if="hasPermission('asset:update')" size="small" link type="primary" @click="openEdit(row)">编辑</el-button>

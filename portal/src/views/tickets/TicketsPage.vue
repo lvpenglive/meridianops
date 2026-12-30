@@ -168,7 +168,7 @@
         <el-table-column label="编号" width="180">
           <template #default="{ row }">
             <div class="no-col">
-              <el-link type="primary" :underline="false" @click.stop="openDetail(row)">
+              <el-link type="primary" underline="never" @click.stop="openDetail(row)">
                 <b>{{ row.ticketNo }}</b>
               </el-link>
               <el-tag v-if="isSlaWarn(row)" size="small" type="warning" effect="plain" style="margin-left:6px">SLA临期</el-tag>
@@ -224,9 +224,9 @@
           </template>
         </el-table-column>
         <el-table-column label="创建时间" width="160" prop="createdAt" />
-        <el-table-column label="操作" width="220" align="center" fixed="right">
+        <el-table-column label="操作" width="190" align="center" fixed="right">
           <template #default="{ row }">
-            <el-button link size="small" type="primary" :icon="View" @click.stop="openDetail(row)">详情</el-button>
+            <el-button link size="small" type="primary" @click.stop="openDetail(row)">详情</el-button>
             <el-button v-if="canTakeAction(row)" link size="small" type="success" @click.stop="openDetail(row, true)">
               处理
             </el-button>
@@ -429,7 +429,7 @@
               <el-table-column prop="alertTitle" label="告警标题" min-width="300" show-overflow-tooltip />
               <el-table-column prop="relation" label="关系" width="110" />
               <el-table-column prop="createdAt" label="关联时间" width="160" />
-              <el-table-column label="操作" width="120" align="center">
+              <el-table-column label="操作" width="90" align="center" fixed="right">
                 <template #default="{ row }">
                   <el-button v-if="hasPerm('ticket:update')" link size="small" type="danger"
                     @click="unlinkAlertFromCurrent(row.alertId)">解除关联</el-button>
@@ -576,7 +576,7 @@ import { useRoute } from 'vue-router'
 import { ElMessage, ElMessageBox, type FormInstance, type FormRules } from 'element-plus'
 import {
   Tickets, Edit, Stamp, SuccessFilled, AlarmClock, Search, Refresh, Plus,
-  View, User, Warning, Delete, ArrowDown, EditPen, Check, ChatDotRound, Link,
+  User, Warning, Delete, ArrowDown, EditPen, Check, ChatDotRound, Link,
   Download, CircleCheck, Flag,
 } from '@element-plus/icons-vue'
 import {

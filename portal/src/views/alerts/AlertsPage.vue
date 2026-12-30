@@ -153,7 +153,7 @@
                 <el-link
                   v-if="isRealValue(alertIp(row))"
                   type="primary"
-                  :underline="false"
+                  underline="never"
                   @click="goAssetsByKeyword(alertIp(row))"
                 >
                   {{ alertIp(row) }}
@@ -166,7 +166,7 @@
                 <el-link
                   v-if="row.ciId"
                   type="primary"
-                  :underline="false"
+                  underline="never"
                   @click="goAssetDetail(row.ciId)"
                 >
                   {{ alertHostname(row) }}
@@ -174,7 +174,7 @@
                 <el-link
                   v-else-if="isRealValue(alertHostname(row))"
                   type="primary"
-                  :underline="false"
+                  underline="never"
                   @click="goMonitorByHostname(alertHostname(row))"
                 >
                   {{ alertHostname(row) }}
@@ -261,7 +261,7 @@
               </template>
             </el-table-column>
             <el-table-column prop="createdBy" label="创建人" width="100" />
-            <el-table-column label="操作" width="180" fixed="right">
+            <el-table-column label="操作" width="130" align="center" fixed="right">
               <template #default="{ row }">
                 <el-button v-if="hasPermission('alert:update')" link type="primary" size="small"
                   @click="openSilenceDialog(row)">编辑</el-button>

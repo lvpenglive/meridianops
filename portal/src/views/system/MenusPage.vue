@@ -52,7 +52,7 @@
             </el-tag>
           </template>
         </el-table-column>
-        <el-table-column label="操作" width="160" fixed="right">
+        <el-table-column label="操作" width="130" align="center" fixed="right">
           <template #default="{ row }">
             <el-button v-permission="'menu_mgmt:update'" size="small" link type="primary" @click="openDialog(row.nodeType, row)">
               编辑

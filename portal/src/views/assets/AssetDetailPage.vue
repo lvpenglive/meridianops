@@ -159,7 +159,7 @@
               <template #default="{ row }">
                 <el-link
                   type="primary"
-                  :underline="false"
+                  underline="never"
                   @click="goToAsset(row.sourceId === instanceId ? row.targetId : row.sourceId)"
                 >
                   {{ relNameMap[row.sourceId === instanceId ? row.targetId : row.sourceId] || '加载中...' }}
@@ -169,7 +169,7 @@
             <el-table-column prop="createdAt" label="建立时间" width="180">
               <template #default="{ row }">{{ formatTime(row.createdAt) }}</template>
             </el-table-column>
-            <el-table-column label="操作" width="100" fixed="right">
+            <el-table-column label="操作" width="90" align="center" fixed="right">
               <template #default="{ row }">
                 <el-button
                   v-if="hasPermission('asset:update')"

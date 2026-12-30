@@ -29,7 +29,7 @@
         <el-table-column label="更新时间" width="170">
           <template #default="{ row }">{{ formatTime(row.updatedAt) }}</template>
         </el-table-column>
-        <el-table-column width="260" label="操作" fixed="right">
+        <el-table-column label="操作" width="190" align="center" fixed="right">
           <template #default="{ row }">
             <el-button v-permission="'dept:create'" size="small" link type="primary" @click="openCreateDialog(row.id)">
               新增子部门

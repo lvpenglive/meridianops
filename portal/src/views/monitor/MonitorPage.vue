@@ -281,9 +281,9 @@
             <el-tag v-else type="info" size="small">未关联</el-tag>
           </template>
         </el-table-column>
-        <el-table-column label="操作" width="120" fixed="right">
+        <el-table-column label="操作" width="90" align="center" fixed="right">
           <template #default="{ row }">
-            <el-button link type="primary" @click.stop="openHostInZabbix(row)">在 Zabbix 打开</el-button>
+            <el-button link type="primary" size="small" @click.stop="openHostInZabbix(row)">在 Zabbix 打开</el-button>
           </template>
         </el-table-column>
       </el-table>
@@ -396,9 +396,9 @@
               <el-table-column label="级别" width="90">
                 <template #default="{ row }">{{ severityLabel(row.severity) }}</template>
               </el-table-column>
-              <el-table-column label="操作" width="80">
+              <el-table-column label="操作" width="90" align="center" fixed="right">
                 <template #default="{ row }">
-                  <el-button v-permission="'monitor:operate'" link type="primary" @click="openAck(row)">确认</el-button>
+                  <el-button v-permission="'monitor:operate'" link type="primary" size="small" @click="openAck(row)">确认</el-button>
                 </template>
               </el-table-column>
             </el-table>
@@ -1200,11 +1200,12 @@
             </el-select>
           </template>
         </el-table-column>
-        <el-table-column label="操作" width="100" fixed="right">
+        <el-table-column label="操作" width="90" align="center" fixed="right">
           <template #default="{ row }">
             <el-button
               link
               type="primary"
+              size="small"
               :disabled="!conflictPick[row.hostId]"
               :loading="conflictBinding === row.hostId"
               @click="bindConflictCi(row)"

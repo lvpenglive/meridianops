@@ -31,9 +31,9 @@
             </template>
           </el-table-column>
           <el-table-column prop="createdAt" label="上传时间" width="170" />
-          <el-table-column label="操作" width="90" fixed="right">
+          <el-table-column label="操作" width="90" align="center" fixed="right">
             <template #default="{ row }">
-              <el-button v-permission="'monitor:agent'" link type="danger" @click="removePkg(row)">删除</el-button>
+              <el-button v-permission="'monitor:agent'" link type="danger" size="small" @click="removePkg(row)">删除</el-button>
             </template>
           </el-table-column>
         </el-table>
@@ -51,9 +51,9 @@
             <template #default="{ row }">{{ row.jumpProxyId || '—' }}</template>
           </el-table-column>
           <el-table-column prop="remark" label="备注" min-width="160" />
-          <el-table-column label="操作" width="90">
+          <el-table-column label="操作" width="90" align="center" fixed="right">
             <template #default="{ row }">
-              <el-button v-permission="'monitor:agent'" link type="danger" @click="removeMap(row)">删除</el-button>
+              <el-button v-permission="'monitor:agent'" link type="danger" size="small" @click="removeMap(row)">删除</el-button>
             </template>
           </el-table-column>
         </el-table>
@@ -85,10 +85,10 @@
             </template>
           </el-table-column>
           <el-table-column prop="remark" label="备注" min-width="140" />
-          <el-table-column label="操作" width="140" fixed="right">
+          <el-table-column label="操作" width="130" align="center" fixed="right">
             <template #default="{ row }">
-              <el-button v-permission="'monitor:agent'" link type="primary" @click="openJumpDialog(row)">编辑</el-button>
-              <el-button v-permission="'monitor:agent'" link type="danger" @click="removeJump(row)">删除</el-button>
+              <el-button v-permission="'monitor:agent'" link type="primary" size="small" @click="openJumpDialog(row)">编辑</el-button>
+              <el-button v-permission="'monitor:agent'" link type="danger" size="small" @click="removeJump(row)">删除</el-button>
             </template>
           </el-table-column>
         </el-table>

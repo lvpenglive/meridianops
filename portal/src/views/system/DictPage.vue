@@ -30,7 +30,7 @@
               </template>
             </el-table-column>
             <el-table-column prop="sortOrder" label="排序" width="60" />
-            <el-table-column width="120" label="操作" fixed="right">
+            <el-table-column label="操作" width="130" align="center" fixed="right">
               <template #default="{ row }">
                 <el-button v-permission="'dict:update'" size="small" link type="primary" @click.stop="openTypeDialog(row)">编辑</el-button>
                 <el-button v-permission="'dict:delete'" size="small" link type="danger" @click.stop="handleDeleteType(row)">删除</el-button>
@@ -73,7 +73,7 @@
               <el-table-column prop="value" label="存储值" min-width="140" />
               <el-table-column prop="label" label="显示文本" min-width="140" />
               <el-table-column prop="sortOrder" label="排序" width="60" />
-              <el-table-column width="120" label="操作" fixed="right">
+              <el-table-column label="操作" width="130" align="center" fixed="right">
                 <template #default="{ row }">
                   <el-button v-permission="'dict:update'" size="small" link type="primary" @click="openItemDialog(row)">编辑</el-button>
                   <el-button v-permission="'dict:delete'" size="small" link type="danger" @click="handleDeleteItem(row)">删除</el-button>

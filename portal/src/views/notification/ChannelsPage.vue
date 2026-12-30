@@ -87,7 +87,7 @@
         </el-table-column>
         <el-table-column prop="createdBy" label="创建人" width="120" show-overflow-tooltip />
         <el-table-column prop="updatedAt" label="更新时间" width="180" show-overflow-tooltip />
-        <el-table-column label="操作" width="220" fixed="right">
+        <el-table-column label="操作" width="190" align="center" fixed="right">
           <template #default="{ row }">
             <el-button
               v-if="hasPermission('notification:manage')"

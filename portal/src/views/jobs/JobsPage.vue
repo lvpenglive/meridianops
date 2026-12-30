@@ -82,19 +82,19 @@
           </el-table-column>
           <el-table-column prop="createdBy" label="创建人" width="110" />
           <el-table-column prop="updatedAt" label="更新时间" width="170" />
-          <el-table-column label="操作" width="280" fixed="right">
+          <el-table-column label="操作" width="190" align="center" fixed="right">
             <template #default="{ row }">
               <el-button
                 v-if="canExecute"
                 link
                 type="primary"
-                :icon="Promotion"
+                size="small"
                 :disabled="!row.enabled"
                 @click="openExecuteDialog(row)"
               >
                 执行
               </el-button>
-              <el-button v-if="canCreate" link :icon="Edit" @click="openEditDialog(row)">编辑</el-button>
+              <el-button v-if="canCreate" link type="primary" size="small" @click="openEditDialog(row)">编辑</el-button>
               <el-popconfirm
                 v-if="canAdmin"
                 title="确定删除该作业定义？（若已有执行历史则不可删除）"
@@ -103,7 +103,7 @@
                 @confirm="handleDelete(row)"
               >
                 <template #reference>
-                  <el-button link type="danger" :icon="Delete">删除</el-button>
+                  <el-button link type="danger" size="small">删除</el-button>
                 </template>
               </el-popconfirm>
             </template>
@@ -200,9 +200,9 @@
           <el-table-column label="耗时" width="110" align="center">
             <template #default="{ row }">{{ formatDuration(row.durationMs) }}</template>
           </el-table-column>
-          <el-table-column label="操作" width="120" fixed="right">
+          <el-table-column label="操作" width="90" align="center" fixed="right">
             <template #default="{ row }">
-              <el-button link type="primary" :icon="View" @click="openRunDetail(row)">查看</el-button>
+              <el-button link type="primary" size="small" @click="openRunDetail(row)">查看</el-button>
             </template>
           </el-table-column>
         </el-table>
@@ -552,8 +552,8 @@ import {
   ElMessage, type FormInstance, type FormRules,
 } from 'element-plus'
 import {
-  Search, Refresh, Plus, Edit, Delete, Operation, Promotion,
-  Cpu, CircleCheckFilled, CircleCloseFilled, View,
+  Search, Refresh, Plus, Operation,
+  Cpu, CircleCheckFilled, CircleCloseFilled,
   InfoFilled, Document, Setting, Aim,
 } from '@element-plus/icons-vue'
 import {

@@ -60,7 +60,7 @@
           <el-table-column prop="hostname" label="主机" width="140" show-overflow-tooltip />
           <el-table-column prop="service" label="服务" width="140" show-overflow-tooltip />
           <el-table-column prop="message" label="消息" min-width="320" show-overflow-tooltip />
-          <el-table-column label="操作" width="80" fixed="right">
+          <el-table-column label="操作" width="90" align="center" fixed="right">
             <template #default="{ row }">
               <el-button size="small" link type="primary" @click="showDetail(row)">详情</el-button>
             </template>

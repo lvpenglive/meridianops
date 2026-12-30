@@ -54,9 +54,9 @@
       <el-table-column prop="description" label="描述" min-width="160" show-overflow-tooltip />
       <el-table-column prop="createdBy" label="创建人" width="110" />
       <el-table-column prop="updatedAt" label="更新时间" width="170" />
-      <el-table-column label="操作" width="160" fixed="right">
+      <el-table-column label="操作" width="130" align="center" fixed="right">
         <template #default="{ row }">
-          <el-button v-if="canCreate" link :icon="Edit" @click="openEdit(row)">编辑</el-button>
+          <el-button v-if="canCreate" link type="primary" size="small" @click="openEdit(row)">编辑</el-button>
           <el-popconfirm
             v-if="canDelete"
             title="确定删除该凭据？（被作业引用时无法删除）"
@@ -65,7 +65,7 @@
             @confirm="handleDelete(row)"
           >
             <template #reference>
-              <el-button link type="danger" :icon="Delete">删除</el-button>
+              <el-button link type="danger" size="small">删除</el-button>
             </template>
           </el-popconfirm>
         </template>
@@ -179,7 +179,7 @@
 <script setup lang="ts">
 import { computed, reactive, ref, onMounted } from 'vue'
 import { ElMessage, type FormInstance, type FormRules } from 'element-plus'
-import { Search, Refresh, Plus, Edit, Delete, Key } from '@element-plus/icons-vue'
+import { Search, Refresh, Plus, Key } from '@element-plus/icons-vue'
 import {
   listCredentials, getCredential, createCredential, updateCredential, deleteCredential, testCredential,
   type SshCredential, type AuthType, type CreateCredentialPayload,

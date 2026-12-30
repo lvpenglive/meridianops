@@ -176,13 +176,14 @@
           <span>{{ row.installPath || '（默认）' }}</span>
         </template>
       </el-table-column>
-      <el-table-column label="操作" width="280" fixed="right">
+      <el-table-column label="操作" width="260" align="center" fixed="right">
         <template #default="{ row }">
           <template v-if="canAgent">
             <el-button
               v-if="row.agentStatus === 'absent'"
               link
               type="primary"
+              size="small"
               @click="router.push('/monitor/install')"
             >
               去安装
@@ -191,6 +192,7 @@
               <el-button
                 link
                 type="success"
+                size="small"
                 :disabled="row.agentStatus === 'running' || isUnknownAgent(row.agentStatus)"
                 @click="runOne('start', row)"
               >
@@ -199,16 +201,17 @@
               <el-button
                 link
                 type="warning"
+                size="small"
                 :disabled="row.agentStatus === 'stopped' || row.agentStatus === 'absent' || isUnknownAgent(row.agentStatus)"
                 @click="runOne('stop', row)"
               >
                 停止
               </el-button>
-              <el-button link type="primary" @click="runOne('restart', row)">重启</el-button>
+              <el-button link type="primary" size="small" @click="runOne('restart', row)">重启</el-button>
             </template>
-            <el-button link type="primary" @click="openInstallPath(row)">安装目录</el-button>
+            <el-button link type="primary" size="small" @click="openInstallPath(row)">安装目录</el-button>
           </template>
-          <el-button link @click="goRoster(row)">名册</el-button>
+          <el-button link type="primary" size="small" @click="goRoster(row)">名册</el-button>
         </template>
       </el-table-column>
     </el-table>

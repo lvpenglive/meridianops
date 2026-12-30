@@ -146,7 +146,7 @@
         <el-table-column label="创建时间" width="190">
           <template #default="{ row }">{{ formatDate(row.createdAt) }}</template>
         </el-table-column>
-        <el-table-column label="操作" width="200" fixed="right">
+        <el-table-column label="操作" width="190" align="center" fixed="right">
           <template #default="{ row }">
             <template v-if="!row.revoked && !isExpired(row)">
               <el-button link type="warning" size="small" @click="revokeToken(row)">
